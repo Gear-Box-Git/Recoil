@@ -4,7 +4,19 @@ A 1v1 LAN arena game. Shooting is the only way to move: every shot throws you th
 
 ![A round in progress](docs/screenshot.png)
 
-## Play
+## Play on Windows with Recoil.exe
+
+Nothing to install. Copy `Recoil.exe` to both computers.
+
+1. Run it on the first computer. If the Windows firewall asks, allow it on private networks.
+2. Run it on the second computer. It finds the first one by itself and joins.
+3. Both click **Play**.
+
+Keep the console window open on the first computer; closing it ends the game. The second player can also skip the exe and open the "Opponent" link in a browser. The exe is not code-signed, so Windows may show "Windows protected your PC": choose **More info**, then **Run anyway**. The game opens in an Edge or Chrome window, or in your default browser if neither is installed. `Recoil.exe --host` always hosts instead of searching.
+
+To build it yourself (any OS, Node.js 20 or newer): `npm install`, then `npm run build:exe`. It lands in `dist/`.
+
+## Play with Node.js
 
 You need [Node.js](https://nodejs.org) 18 or newer on one computer. There is nothing to install.
 
@@ -35,12 +47,13 @@ To try it alone, open two browser windows side by side.
 
 ## Tuning
 
-Gravity, recoil, bullet speed, ammo and the rest are constants at the top of [`shared/game.js`](shared/game.js). Edit, restart the server, refresh both browsers. Screen shake is `SHAKE` at the top of `public/render.js`.
+Gravity, recoil, bullet speed, ammo and the rest are constants at the top of [`shared/game.js`](shared/game.js). Edit, restart the server, refresh both browsers (or rebuild the exe). Screen shake is `SHAKE` at the top of `public/render.js`.
 
 ## How it works
 
 - `shared/game.js`: rules and physics at 120 ticks per second, used by both the server and the browsers.
 - `server/`: zero-dependency web and WebSocket server. It decides every hit.
+- `server/launcher.js`, `server/discovery.js`: the exe's entry point and its search for games on the network.
 - `public/net.js`: runs your own shots immediately and reconciles with the server, so movement has no network delay.
 - `public/render.js`, `public/audio.js`: drawing, effects and synthesised sound.
 

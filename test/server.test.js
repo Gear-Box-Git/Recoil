@@ -5,7 +5,7 @@ import { request } from 'node:http';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { MATCH_END_TIME, WINS_NEEDED, ticks } from '../shared/game.js';
-import { createTicker, lanUrls, resolveFile, start } from '../server/index.js';
+import { createTicker, lanUrls, resolveFile, start } from '../server/app.js';
 import { TestClient, maskedFrame } from './client.js';
 
 let server;
