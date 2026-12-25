@@ -1,7 +1,9 @@
 import { canShoot, edgesAt, timeScale } from '/shared/game.js';
 import { createAudio } from './audio.js';
 import { createNet } from './net.js';
+import { createPointer } from './pointer.js';
 import { createRenderer } from './render.js';
+import { createSettings } from './settings.js';
 
 const CLICK_BUFFER = 0.12;     // a click this long before you can shoot still counts, seconds
 const NAMES = ['CYAN', 'MAGENTA'];
@@ -15,7 +17,21 @@ const audio = createAudio();
 let online = false, joined = false, left = false, urls = [];
 let lobby = { connected: [false, false], ready: [false, false], rematch: [false, false] };
 let clickAt = -Infinity;
-let pointer = { x: innerWidth / 2, y: innerHeight / 2 };
+let escAt = -Infinity;
+let mouseFreed = false;        // the player left with Esc or switched windows
+
+const settings = createSettings({ onToggle: () => { mouseFreed = false; refresh(); } });
+const pointer = createPointer(canvas, {
+  sensitivity: () => settings.sensitivity,
+  onLost() {
+    mouseFreed = true;
+    if (document.hasFocus()) {                     // Esc: some browsers then also deliver the key press, some do not
+      escAt = performance.now();
+      settings.open();
+    }
+    refresh();
+  },
+});
 
 const view = { state: null, me: -1, now: 0, aim: 0, mouse: { x: 0, y: 0 }, players: [], bullets: [],
   edges: null, timeScale: 1, showCursor: false };
@@ -42,7 +58,7 @@ const net = createNet({
 });
 
 // ---- screens around the arena ----------------------------------------------
-let screenKey = '';
+let screenKey = '', holding = false;
 
 function show(id, text) {
   const el = $(id);
@@ -65,6 +81,7 @@ function refresh() {
     : lobby.ready[foe] ? 'Your opponent is ready.'
     : lobby.connected[foe] ? 'Your opponent is here.' : 'Waiting for an opponent to join.';
   $('share').hidden = !online || me < 0 || lobby.connected[foe];
+  $('joinForm').hidden = !settings.inApp || $('share').hidden;
   $('share').querySelector('code').textContent = link;
 
   $('over').hidden = !over || !joined;
@@ -83,10 +100,14 @@ function refresh() {
     : waiting && left ? `Opponent left. They can rejoin at ${link}`
     : waiting && lobby.connected[foe] ? 'Opponent is on the start screen. Practise while you wait.'
     : waiting ? `Practise while you wait. Opponent joins at ${link}`
-    : watching && phase === 'warmup' ? 'Watching. Waiting for a match to start.' : '');
+    : watching && phase === 'warmup' ? 'Watching. Waiting for a match to start.'
+    : mouseFreed && !settings.isOpen && settings.lockMouse && !over && !watching ? 'Click to keep the mouse in the game.' : '');
 
-  view.showCursor = joined && online && !over && !watching;
+  const playing = joined && online && !over && !watching;
+  view.showCursor = playing && !settings.isOpen;
   document.body.classList.toggle('playing', view.showCursor);
+  const hold = view.showCursor && settings.lockMouse && !mouseFreed;
+  if (hold !== holding) { holding = hold; pointer.capture(hold); }
 }
 
 function join() {
@@ -105,12 +126,11 @@ function rematch() {
 // ---- input -------------------------------------------------------------------
 $('play').addEventListener('click', join);
 $('rematch').addEventListener('click', rematch);
-addEventListener('pointermove', (e) => { pointer = { x: e.clientX, y: e.clientY }; });
 addEventListener('pointerdown', (e) => {
   audio.unlock();
-  pointer = { x: e.clientX, y: e.clientY };
   if (e.button !== 0 || e.target !== canvas || !joined || net.me < 0) return;
   e.preventDefault();
+  if (mouseFreed || (holding && !pointer.captured)) { mouseFreed = holding = false; refresh(); }
   clickAt = performance.now();
   trackAim();
   const p = net.state.players[net.me];
@@ -123,13 +143,14 @@ addEventListener('pointerdown', (e) => {
 });
 addEventListener('contextmenu', (e) => { if (e.target === canvas) e.preventDefault(); });
 addEventListener('keydown', (e) => {
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.id === 'address') return;
   audio.unlock();
   if (e.code === 'KeyR') rematch();
   else if (e.code === 'KeyM') audio.toggleMute();
-  else if (e.code === 'KeyF') {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else document.documentElement.requestFullscreen?.().catch(() => {});
+  else if (e.code === 'KeyF') settings.toggleFullscreen();
+  else if (e.code === 'Escape' && performance.now() - escAt > 300) {
+    if (settings.isOpen) settings.close();
+    else settings.open();
   }
 });
 

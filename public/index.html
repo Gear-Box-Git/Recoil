@@ -8,7 +8,10 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="arena"></canvas>
+<header id="titlebar"><span>Recoil</span>
+  <button data-window="minimize" aria-label="Minimise">&#x2013;</button><button data-window="maximize" aria-label="Maximise">&#x25A1;</button><button data-window="quit" aria-label="Close">&#x2715;</button>
+</header>
+<main id="stage"><canvas id="arena"></canvas></main>
 
 <section id="start" class="screen">
   <h1>RECOIL</h1>
@@ -17,12 +20,23 @@
     <li><b>Move mouse</b><span>Aim</span></li>
     <li><b>Left click</b><span>Shoot, and get thrown the other way</span></li>
     <li><b>Touch a surface</b><span>Reload your 3 shots</span></li>
+    <li><b>Esc</b><span>Settings, and frees the mouse</span></li>
     <li><b>M, F</b><span>Mute, fullscreen</span></li>
   </ul>
   <p class="notes">One hit wins the round, first to 5 wins the match. After 20 seconds the edges close in and kill on touch. Platforms stay safe.</p>
-  <button id="play" autofocus>Play</button>
+  <div class="row">
+    <button id="play" autofocus>Play</button>
+    <button class="quiet" data-settings>Settings</button>
+    <button class="quiet" data-app data-window="quit">Quit</button>
+  </div>
   <p id="lobby" role="status">Connecting...</p>
   <p id="share" hidden>Opponent joins at <code class="link"></code></p>
+  <form id="joinForm" data-app>
+    <label for="address">Or join their game:</label>
+    <input id="address" placeholder="192.168.1.20:3000" autocomplete="off" spellcheck="false" required>
+    <button class="quiet small">Join</button>
+    <p id="joinNote" role="status"></p>
+  </form>
 </section>
 
 <section id="over" class="screen" hidden>
@@ -30,6 +44,30 @@
   <p id="final"></p>
   <button id="rematch"><kbd>R</kbd> Rematch</button>
   <p id="rematchNote" role="status"></p>
+</section>
+
+<section id="settings" class="screen" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
+  <h2 id="settingsTitle">SETTINGS</h2>
+  <div class="options">
+    <span>Screen</span>
+    <div id="mode" class="segments">
+      <button value="fullscreen">Fullscreen</button><button value="borderless" data-app>Borderless</button><button value="windowed">Windowed</button>
+    </div>
+    <label for="size" data-app>Window size</label>
+    <select id="size" data-app>
+      <option value="fill">Fill the screen</option><option value="1280x720">1280 x 720</option><option value="1600x900">1600 x 900</option>
+      <option value="1920x1080">1920 x 1080</option><option value="2560x1440">2560 x 1440</option>
+    </select>
+    <label for="lockMouse">Keep mouse in the game</label>
+    <input id="lockMouse" type="checkbox">
+    <label for="sensitivity">Mouse speed</label>
+    <div class="slider"><input id="sensitivity" type="range" min="0.2" max="3" step="0.1"><output id="sensitivityValue"></output></div>
+  </div>
+  <p class="notes">The match keeps running while this is open.</p>
+  <div class="row">
+    <button id="resume">Back</button>
+    <button class="quiet" data-app data-window="quit">Quit game</button>
+  </div>
 </section>
 
 <div id="banner" role="status" hidden></div>

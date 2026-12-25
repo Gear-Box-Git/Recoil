@@ -12,9 +12,19 @@ Nothing to install. Copy `Recoil.exe` to both computers.
 2. Run it on the second computer. It finds the first one by itself and joins.
 3. Both click **Play**.
 
-Keep the console window open on the first computer; closing it ends the game. The second player can also skip the exe and open the "Opponent" link in a browser. The exe is not code-signed, so Windows may show "Windows protected your PC": choose **More info**, then **Run anyway**. The game opens in an Edge or Chrome window, or in your default browser if neither is installed. `Recoil.exe --host` always hosts instead of searching.
+The first computer runs the game, so closing it there ends the match. If the second one does not find it, type the address shown on the first computer's start screen into "Or join their game", or open that address in a browser.
 
-To build it yourself (any OS, Node.js 20 or newer): `npm install`, then `npm run build:exe`. It lands in `dist/`.
+The exe is not code-signed, so Windows may show "Windows protected your PC": choose **More info**, then **Run anyway**. It unpacks itself on every start, which takes a few seconds.
+
+To build it yourself (any OS, Node.js 22 or newer): `npm install`, then `npm run build:exe`. It lands in `dist/`. `npm run app` starts the app without building.
+
+## Screen and mouse settings
+
+Press **Esc** in a match, or **Settings** on the start screen.
+
+- **Screen:** fullscreen, borderless or windowed, with a window size for the last two. In a browser, only fullscreen and windowed.
+- **Keep mouse in the game:** on by default. The mouse cannot leave the game during a match. Esc frees it.
+- **Mouse speed:** applies while the mouse is kept in the game.
 
 ## Play with Node.js
 
@@ -36,7 +46,8 @@ To try it alone, open two browser windows side by side.
 | Mouse | Aim |
 | Left click | Shoot, and get pushed the opposite way |
 | R | Rematch, on the winner screen |
-| M / F | Mute / fullscreen |
+| Esc | Settings, and frees the mouse |
+| M / F | Mute / fullscreen (F11 and Alt+Enter also work in the app) |
 
 ## Rules
 
@@ -53,7 +64,8 @@ Gravity, recoil, bullet speed, ammo and the rest are constants at the top of [`s
 
 - `shared/game.js`: rules and physics at 120 ticks per second, used by both the server and the browsers.
 - `server/`: zero-dependency web and WebSocket server. It decides every hit.
-- `server/launcher.js`, `server/discovery.js`: the exe's entry point and its search for games on the network.
+- `app/`: the desktop app (Electron): its window, screen settings, and finding or hosting a game.
+- `server/discovery.js`: the search for games on the network.
 - `public/net.js`: runs your own shots immediately and reconciles with the server, so movement has no network delay.
 - `public/render.js`, `public/audio.js`: drawing, effects and synthesised sound.
 

@@ -100,6 +100,7 @@ function hatchTile() {
 
 // ============================================================================
 export function createRenderer(canvas) {
+  const stage = canvas.parentElement;    // the canvas always fills it
   const ctx = canvas.getContext('2d', { alpha: false });
   const glows = COLORS.map(glowSprite);
   const streaks = COLORS.map(streakSprite);
@@ -115,8 +116,8 @@ export function createRenderer(canvas) {
   let backdrop = null;
 
   function resize() {
-    cssW = Math.max(1, window.innerWidth);
-    cssH = Math.max(1, window.innerHeight);
+    cssW = Math.max(1, stage.clientWidth);
+    cssH = Math.max(1, stage.clientHeight);
     dpr = Math.min(MAX_DPR, window.devicePixelRatio || 1);
     canvas.width = Math.round(cssW * dpr);
     canvas.height = Math.round(cssH * dpr);
@@ -789,7 +790,7 @@ export function createRenderer(canvas) {
 
   // ---- frame ----------------------------------------------------------------------
   function draw(view, frameDt) {
-    if (cssW !== window.innerWidth || cssH !== window.innerHeight ||
+    if (cssW !== Math.max(1, stage.clientWidth) || cssH !== Math.max(1, stage.clientHeight) ||
       dpr !== Math.min(MAX_DPR, window.devicePixelRatio || 1)) resize();
     const real = clamp(frameDt || 0, 0, 0.05);
     const dt = real * (view.timeScale ?? 1);      // effects follow slow motion
