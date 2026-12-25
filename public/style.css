@@ -29,6 +29,10 @@ h2 { margin: 0; font-size: clamp(44px, 9vw, 104px); line-height: 1.05; font-weig
 .controls li { display: grid; grid-template-columns: 150px 1fr; gap: 18px; }
 .controls b { color: var(--cyan); font-weight: 600; }
 .notes { max-width: 34em; color: var(--dim); }
+.pickups .shield { color: #5dff9b; }
+.pickups .triple { color: #ffd84a; }
+.pickups .bounce { color: #b98cff; }
+.pickups .endless { color: #fff; }
 button { font: inherit; font-size: 21px; font-weight: 700; color: #07080f; background: var(--cyan); border: 0; border-radius: 8px;
   padding: 12px 42px; cursor: pointer; box-shadow: 0 0 30px rgba(34, 230, 255, .35); }
 button:hover:not(:disabled) { background: #8af3ff; }

@@ -290,3 +290,115 @@ test('fuzz: several minutes of random shots keep the state sane', () => {
   }
   assert.ok(shots > 500 && deaths > 20 && matches > 0, `shots ${shots}, deaths ${deaths}, matches ${matches}`);
 });
+
+const only = (s, i) => { s.players[1 - i].active = false; return s; };
+const give = (s, i, type) => { s.pickup = { type, x: s.players[i].x, y: s.players[i].y }; const e = []; G.step(s, [], e); return e; };
+
+test('pickups appear, stay reachable, and are taken by touching them', () => {
+  for (const p of G.PICKUP_SPOTS) {
+    const m = R + G.PICKUP_RADIUS;
+    assert.ok(p.x - m > G.FINAL_EDGES.l && p.x + m < G.FINAL_EDGES.r && p.y - G.PICKUP_RADIUS > G.FINAL_EDGES.t && p.y + G.PICKUP_RADIUS < G.FINAL_EDGES.b);
+    for (const q of G.PLATFORMS) {
+      assert.ok(p.x + 20 < q.x || p.x - 20 > q.x + q.w || p.y + 20 < q.y || p.y - 20 > q.y + q.h, `clear of platforms: ${p.x},${p.y}`);
+    }
+  }
+  const s = playing();
+  const events = run(s, G.ticks(G.FIRST_PICKUP) + 1);
+  assert.equal(events.filter((e) => e.type === 'pickupSpawn').length, 1);
+  assert.ok(G.PICKUPS.includes(s.pickup.type));
+  const type = s.pickup.type;
+  Object.assign(s.players[1], { x: s.pickup.x, y: s.pickup.y });
+  const [got] = run(s, 1).filter((e) => e.type === 'pickup');
+  assert.equal(got.player, 1);
+  assert.equal(got.kind, type);
+  assert.equal(s.pickup, null);
+});
+
+test('clients never invent pickups', () => {
+  const s = playing();
+  for (let i = 0; i < G.ticks(8); i++) G.step(s, [], null, true);
+  assert.equal(s.pickup, null);
+});
+
+test('a shield absorbs one hit, then the next one kills', () => {
+  const s = playing();
+  give(s, 1, 'shield');
+  killPlayer(s, 1);
+  const events = run(s, 3);
+  assert.ok(events.some((e) => e.type === 'shieldBreak'));
+  assert.ok(s.players[1].alive && !s.players[1].shield);
+  killPlayer(s, 1);
+  run(s, 3);
+  assert.ok(s.players[1].alive, 'short grace');
+  run(s, G.ticks(G.SHIELD_GRACE));
+  killPlayer(s, 1);
+  run(s, 3);
+  assert.ok(!s.players[1].alive);
+});
+
+test('a shield does not help against the edges', () => {
+  const s = playing({ roundTick: G.ticks(G.CLOSE_DELAY) + 10 });
+  s.players[0].shield = true;
+  Object.assign(s.players[0], { x: 5, y: 450 });
+  run(s, 2);
+  assert.ok(!s.players[0].alive);
+});
+
+test('triple fires three bullets for its shots, with the usual recoil', () => {
+  const plain = solo(600, 300), s = solo(600, 300);
+  give(s, 0, 'triple');
+  G.step(plain);
+  for (const g of [plain, s]) G.step(g, [{ player: 0, seq: 1, angle: 0 }]);
+  assert.equal(s.bullets.length, 3);
+  assert.equal(new Set(s.bullets.map((b) => b.id)).size, 3);
+  assert.equal(s.players[0].vx, plain.players[0].vx);
+  for (let n = 2; n <= G.TRIPLE_SHOTS; n++) {
+    run(s, COOLDOWN);
+    G.step(s, [{ player: 0, seq: n, angle: 0 }]);
+  }
+  assert.equal(s.players[0].power, null);
+});
+
+test('bouncing bullets reflect the set number of times and stay out of platforms', () => {
+  for (let i = 0; i < 400; i++) {
+    const s = only(playing(), 0), a = i * 0.7391;
+    Object.assign(s.players[0], { x: 60 + (i * 37) % 200, y: 60 + (i * 53) % 780 });
+    s.bullets = [{ id: 1, owner: 0, x: s.players[0].x, y: s.players[0].y, dx: Math.cos(a), dy: Math.sin(a), bounces: G.BOUNCES }];
+    const events = [];
+    for (let t = 0; s.bullets.length && t < 1000; t++) {
+      G.step(s, [], events);
+      for (const b of s.bullets) {
+        assert.ok(b.x > 4 && b.x < G.WIDTH - 4 && b.y > 4 && b.y < G.HEIGHT - 4);
+        assert.ok(!G.PLATFORMS.some((q) => b.x > q.x && b.x < q.x + q.w && b.y > q.y && b.y < q.y + q.h));
+      }
+    }
+    assert.equal(events.filter((e) => e.type === 'impact').length, G.BOUNCES + 1);
+  }
+});
+
+test('endless ammo lasts its time, then normal ammo counts again', () => {
+  const s = solo(800, 250);
+  give(s, 0, 'endless');
+  let seq = 0, fired = 0;
+  const until = s.tick + G.ticks(G.ENDLESS_TIME) - 2;
+  while (s.tick < until) {
+    const e = [];
+    G.step(s, G.canShoot(s, s.players[0]) ? [{ player: 0, seq: ++seq, angle: seq % 2 ? UP : DOWN }] : [], e);
+    fired += e.filter((x) => x.type === 'shot').length;
+    assert.equal(s.players[0].ammo, G.MAX_AMMO);
+  }
+  assert.ok(fired > 20);
+  run(s, 4);
+  assert.equal(s.players[0].power, null);
+});
+
+test('a new round clears pickups and powers', () => {
+  const s = playing();
+  give(s, 0, 'shield');
+  give(s, 0, 'triple');
+  killPlayer(s, 1);
+  run(s, 3);
+  run(s, G.ticks(G.ROUND_END_TIME));
+  assert.equal(s.phase, 'playing');
+  assert.ok(!s.players[0].shield && s.players[0].power === null && s.pickup === null);
+});

@@ -51,14 +51,25 @@ To try it alone, open two browser windows side by side.
 
 ## Rules
 
-- One hit wins the round. First to 5 wins the match. If both players die on the same instant, the round is replayed.
+- One hit wins the round, unless a shield blocks it. First to 5 wins the match. If both players die on the same instant, the round is replayed.
 - You have 3 shots. Touching a wall, floor or platform reloads them. A landing reloads at once; staying put, or a very short hop, takes 0.35 s, so nobody can brace against a wall and fire forever.
 - After 20 seconds the edges turn deadly and close in. Platforms always stay inside them and stay safe.
 - Your own bullets cannot hit you.
 
+## Pickups
+
+The first one appears 2 seconds into a round, and the next one 5 seconds after someone takes it. Fly through it to take it. They appear at spots about equally far from both players, and everything resets each round.
+
+| Pickup | Effect |
+| --- | --- |
+| Shield (green) | Blocks one bullet. It does not save you from the closing edges. |
+| Triple shot (yellow) | Your next 3 shots fire three bullets each, for one ammo. |
+| Bouncing bullets (purple) | Bullets from your next 3 shots bounce off surfaces twice. |
+| Endless ammo (white) | Shooting uses no ammo for 4 seconds. |
+
 ## Tuning
 
-Gravity, recoil, bullet speed, ammo and the rest are constants at the top of [`shared/game.js`](shared/game.js). Edit, restart the server, refresh both browsers (or rebuild the exe). Screen shake is `SHAKE` at the top of `public/render.js`.
+Gravity, recoil, bullet speed, ammo, pickups and the rest are constants at the top of [`shared/game.js`](shared/game.js). Edit, restart the server, refresh both browsers (or rebuild the exe). Screen shake is `SHAKE` at the top of `public/render.js`.
 
 ## How it works
 

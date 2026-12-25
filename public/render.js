@@ -3,6 +3,7 @@
 import {
   WIDTH, HEIGHT, PLATFORMS, PLAYER_RADIUS, MAX_AMMO, WINS_NEEDED,
   CLOSE_DELAY, CLOSE_WARNING, DT, MAX_SPEED,
+  PICKUP_RADIUS, TRIPLE_SHOTS, TRIPLE_SPREAD, BOUNCE_SHOTS, ENDLESS_TIME, TICK_RATE,
 } from '../shared/game.js';
 
 // ---- look & feel -----------------------------------------------------------
@@ -20,8 +21,10 @@ const FONT = '"Segoe UI", Inter, system-ui, -apple-system, "Helvetica Neue", Ari
 const NAMES = ['CYAN', 'MAGENTA'];
 
 // Colour indexes used by sprites, particles and rings. 0 and 1 are the players.
-const COLORS = ['#22e6ff', '#ff3d9a', '#ffffff', '#ff4b2b', '#8ea2ff', '#ff7a1a'];
+const COLORS = ['#22e6ff', '#ff3d9a', '#ffffff', '#ff4b2b', '#8ea2ff', '#ff7a1a', '#5dff9b', '#ffd84a', '#b98cff', '#f4f7ff'];
 const WHITE = 2, RED = 3, BLUE = 4, ORANGE = 5;
+const PICKUP_COLOR = { shield: 6, triple: 7, bounce: 8, endless: 9 };
+const PICKUP_NAME = { shield: 'SHIELD', triple: 'TRIPLE SHOT', bounce: 'BOUNCING BULLETS', endless: 'ENDLESS AMMO' };
 
 const TAU = Math.PI * 2;
 const TEXT_Y = 322;              // banners sit in the gap above the centre block
@@ -312,7 +315,7 @@ export function createRenderer(canvas) {
   // ---- per-player effects ----------------------------------------------------
   const TRAIL_CAP = 72;
   const makeFx = () => ({
-    kick: 0, muzzle: 0, muzzleAngle: 0, reload: 0, empty: 0, ammo: MAX_AMMO, spent: 0,
+    kick: 0, muzzle: 0, muzzleAngle: 0, guard: 0, reload: 0, empty: 0, ammo: MAX_AMMO, spent: 0,
     tx: new Float32Array(TRAIL_CAP), ty: new Float32Array(TRAIL_CAP), age: new Float32Array(TRAIL_CAP),
     head: 0, count: 0,
   });
@@ -453,6 +456,7 @@ export function createRenderer(canvas) {
       world();
     }
     ctx.globalCompositeOperation = 'source-over';
+    drawCarried(p, f, x, y, dt);
 
     if (mine) {
       const up = y - PLAYER_RADIUS - 27;
@@ -465,6 +469,117 @@ export function createRenderer(canvas) {
       ctx.fill();
       text('YOU', x, up - 13, 16, '#fff', youTag * 2, 2);
     }
+  }
+
+  // ---- pickups -----------------------------------------------------------------
+  /** Line icons, drawn around the origin about 20 px wide in the current stroke style. */
+  function icon(kind) {
+    ctx.beginPath();
+    if (kind === 'shield') {
+      ctx.moveTo(0, -10); ctx.lineTo(8, -7); ctx.lineTo(8, 0);
+      ctx.quadraticCurveTo(7, 7, 0, 11); ctx.quadraticCurveTo(-7, 7, -8, 0);
+      ctx.lineTo(-8, -7); ctx.closePath();
+    } else if (kind === 'triple') {
+      for (const a of [-0.5, 0, 0.5]) { ctx.moveTo(-11 + 6 * Math.cos(a), 6 * Math.sin(a)); ctx.lineTo(-11 + 22 * Math.cos(a), 22 * Math.sin(a)); }
+    } else if (kind === 'bounce') {
+      ctx.moveTo(-10, -8); ctx.lineTo(-3, 6); ctx.lineTo(4, -5); ctx.lineTo(10, 6);
+      ctx.moveTo(-10, 10); ctx.lineTo(10, 10);
+    } else {
+      for (let i = 0; i <= 40; i++) {
+        const t = i / 40 * TAU, d = 1 + Math.sin(t) ** 2;
+        ctx.lineTo(11 * Math.cos(t) / d, 15 * Math.sin(t) * Math.cos(t) / d);
+      }
+      ctx.closePath();
+    }
+    ctx.stroke();
+  }
+
+  let pickupAge = 0, pickupKey = '';
+
+  function drawPickup(view, dt) {
+    const q = view.state.pickup;
+    if (!q) { pickupKey = ''; return; }
+    const key = `${q.type}${q.x},${q.y}`;
+    if (key !== pickupKey) { pickupKey = key; pickupAge = 0; }
+    pickupAge += dt;
+    const c = PICKUP_COLOR[q.type], grow = easeOut(Math.min(1, pickupAge / 0.3));
+    const y = q.y + Math.sin(pickupAge * 2.6) * 4;
+    ctx.globalCompositeOperation = 'lighter';
+    glow(c, q.x, y, 74 + 8 * Math.sin(pickupAge * 4), 0.5 * grow);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.setTransform(S * grow, 0, 0, S * grow, X + S * q.x, Y + S * y);
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = pickupAge * 0.7 + i / 6 * TAU;
+      ctx.lineTo(Math.cos(a) * (PICKUP_RADIUS + 4), Math.sin(a) * (PICKUP_RADIUS + 4));
+    }
+    ctx.closePath();
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = '#0b0e1c';
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.strokeStyle = COLORS[c];
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2.4;
+    ctx.setTransform(S * grow * 1.2, 0, 0, S * grow * 1.2, X + S * q.x, Y + S * y);
+    icon(q.type);
+    ctx.lineCap = 'butt';
+    world();
+  }
+
+  /** What a player is carrying: a hexagon for the shield, and the power with its uses left below them. */
+  function drawCarried(p, f, x, y, dt) {
+    f.guard = Math.max(0, f.guard - dt * 3);
+    ctx.lineJoin = ctx.lineCap = 'round';
+    if (p.shield || f.guard > 0) {
+      const r = PLAYER_RADIUS + 19 + (p.shield ? 0 : (1 - f.guard) * 26);
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) ctx.lineTo(x + Math.cos(i / 6 * TAU + 0.52) * r, y + Math.sin(i / 6 * TAU + 0.52) * r);
+      ctx.closePath();
+      ctx.strokeStyle = ctx.fillStyle = COLORS[PICKUP_COLOR.shield];
+      ctx.globalAlpha = p.shield ? 0.1 : f.guard * 0.2;
+      ctx.fill();
+      ctx.lineWidth = 9;
+      ctx.globalAlpha *= 2;
+      ctx.stroke();
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = p.shield ? 0.95 : f.guard;
+      ctx.stroke();
+    }
+    if (p.power) {
+      const c = COLORS[PICKUP_COLOR[p.power]], below = y + PLAYER_RADIUS + 36;
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = ctx.fillStyle = c;
+      ctx.lineWidth = 3;
+      const s = S * 1.05, left = p.power === 'endless' ? x : x - 14;
+      ctx.setTransform(s, 0, 0, s, X + S * left, Y + S * below);
+      icon(p.power);
+      world();
+      if (p.power === 'endless') {
+        const w = 40 * p.powerLeft / (ENDLESS_TIME * TICK_RATE);
+        ctx.fillRect(x - w / 2, below + 12, w, 3.5);
+      } else {
+        const max = p.power === 'triple' ? TRIPLE_SHOTS : BOUNCE_SHOTS;
+        for (let n = 0; n < max; n++) {
+          ctx.globalAlpha = n < p.powerLeft ? 1 : 0.25;
+          ctx.fillRect(x + 4 + n * 9, below - 6, 5, 12);
+        }
+      }
+    }
+    ctx.lineCap = 'butt';
+    ctx.globalAlpha = 1;
+  }
+
+  // Short-lived name of what was just picked up.
+  const label = { text: '', x: 0, y: 0, color: '#fff', life: 0 };
+
+  function drawLabel(dt) {
+    if (label.life <= 0) return;
+    label.life -= dt;
+    text(label.text, clamp(label.x, 180, WIDTH - 180), label.y - 44 - (1.1 - label.life) * 26, 24, label.color, label.life * 2.5, 2);
   }
 
   // ---- bullets ---------------------------------------------------------------
@@ -482,10 +597,12 @@ export function createRenderer(canvas) {
         t = { x: b.x, y: b.y, dx: b.dx, dy: b.dy, owner: b.owner, len: clamp(ahead, 0, STREAK_LENGTH), fade: 1, frame };
         tracked.set(b.id, t);
       } else {
+        if (t.dx !== b.dx || t.dy !== b.dy) t.len = 0;    // bounced: start a new streak
         t.len = Math.min(STREAK_LENGTH, t.len + Math.hypot(b.x - t.x, b.y - t.y));
         t.x = b.x; t.y = b.y; t.dx = b.dx; t.dy = b.dy;
         t.fade = 1;
         t.frame = frame;
+        t.bounces = b.bounces;
       }
     }
     for (const [id, t] of tracked) {
@@ -498,6 +615,7 @@ export function createRenderer(canvas) {
       world();
       if (live) {
         glow(t.owner, t.x, t.y, 42, 0.6);
+        if (t.bounces) glow(PICKUP_COLOR.bounce, t.x, t.y, 60, 0.9);
         glow(WHITE, t.x, t.y, 13, 1);
       }
     }
@@ -693,6 +811,7 @@ export function createRenderer(canvas) {
     for (const r of rings) r.life = 0;
     for (const f of fx) { f.count = 0; f.kick = f.muzzle = f.reload = f.empty = f.spent = 0; f.ammo = MAX_AMMO; }
     wash.a = 0;
+    label.life = 0;
     dangerFade = 0;
   }
 
@@ -707,6 +826,7 @@ export function createRenderer(canvas) {
         const x = (at ? at.x : ev.x - c * PLAYER_RADIUS), y = (at ? at.y : ev.y - s * PLAYER_RADIUS);
         f.kick = f.muzzle = 1;
         f.muzzleAngle = a;
+        if (ev.power === 'triple') for (const side of [-1, 1]) sparks(6, ev.player, x + c * 30, y + s * 30, a + side * TRIPLE_SPREAD, 0.1, 400, 1100, 0.24, 3, 6, 0);
         sparks(mine ? 11 : 8, ev.player, x + c * 32, y + s * 32, a, 0.42, 250, 1050, 0.26, 3.2, 6, 100);
         sparks(5, ev.player, x - c * 20, y - s * 20, a + Math.PI, 0.6, 120, 420, 0.24, 2.4, 6, 0);
         for (let i = 0; i < 4; i++) {
@@ -757,6 +877,23 @@ export function createRenderer(canvas) {
         shake(1, Math.cos(ev.angle), Math.sin(ev.angle), 9);
         break;
       }
+      case 'pickupSpawn':
+        ring(PICKUP_COLOR[ev.kind], ev.x, ev.y, 70, PICKUP_RADIUS, 0.35, 3);
+        break;
+      case 'pickup': {
+        const c = PICKUP_COLOR[ev.kind];
+        sparks(22, c, ev.x, ev.y, 0, Math.PI, 120, 620, 0.45, 3.2, 5, 0);
+        ring(c, ev.x, ev.y, 12, 90, 0.4, 5);
+        fx[ev.player].reload = 1;
+        label.text = PICKUP_NAME[ev.kind]; label.x = ev.x; label.y = ev.y; label.color = COLORS[c]; label.life = 1.1;
+        break;
+      }
+      case 'shieldBreak':
+        fx[ev.player].guard = 1;
+        sparks(30, PICKUP_COLOR.shield, ev.x, ev.y, ev.angle, 1.3, 200, 1000, 0.45, 3.6, 5, 100);
+        ring(PICKUP_COLOR.shield, ev.x, ev.y, 30, 130, 0.35, 5);
+        shake(0.4, Math.cos(ev.angle), Math.sin(ev.angle), 6);
+        break;
       case 'empty': {
         const f = fx[ev.player];
         const p = view && view.players[ev.player];
@@ -819,6 +956,7 @@ export function createRenderer(canvas) {
     drawScore(view, real);
     drawBanner(view, real);
 
+    drawPickup(view, dt);
     youTag = Math.max(0, youTag - real);
     // Mine last, so it is on top.
     const first = view.me === 0 ? 1 : 0;
@@ -830,6 +968,7 @@ export function createRenderer(canvas) {
     drawParticles(dt);
     drawBullets(view, dt);
     ctx.globalCompositeOperation = 'source-over';
+    drawLabel(dt);
     drawCrosshair(view);
     ctx.globalAlpha = 1;
   }
