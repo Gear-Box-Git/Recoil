@@ -39,6 +39,8 @@ button.quiet { color: var(--text); background: #1b2040; box-shadow: none; paddin
 button.quiet:hover { background: #2a3160; }
 button.small { font-size: 16px; padding: 7px 18px; }
 #joinForm { display: grid; grid-template-columns: auto 200px auto; gap: 6px 10px; align-items: center; color: var(--dim); }
+#invite { color: var(--dim); }
+#invite code { font-size: 1.5em; letter-spacing: .06em; margin: 0 6px; vertical-align: middle; }
 #joinForm p { grid-column: 1 / -1; min-height: 1.5em; }
 input:not([type]), select { font: inherit; color: #fff; background: #12162c; border: 1px solid #38406e; border-radius: 6px; padding: 6px 10px; }
 input:focus-visible, select:focus-visible { outline: 2px solid var(--cyan); }

@@ -10,7 +10,6 @@ export function createSettings({ onToggle }) {
   else try { Object.assign(values, JSON.parse(localStorage.getItem(KEY))); } catch { /* first visit or storage blocked */ }
 
   const settings = {
-    inApp: !!app,
     get lockMouse() { return values.lockMouse; },
     get sensitivity() { return values.sensitivity; },
     get isOpen() { return !$('settings').hidden; },
@@ -67,11 +66,6 @@ export function createSettings({ onToggle }) {
     button.addEventListener('click', () => app.window(button.dataset.window));
   }
   for (const button of document.querySelectorAll('[data-settings]')) button.addEventListener('click', settings.open);
-  $('joinForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    $('joinNote').textContent = 'Connecting...';
-    $('joinNote').textContent = await app.join($('address').value) ?? 'Joining...';
-  });
   app?.onChange((next) => { values = next; render(); });
   document.addEventListener('fullscreenchange', render);
   render();

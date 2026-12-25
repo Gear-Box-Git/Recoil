@@ -30,10 +30,15 @@
     <button class="quiet" data-app data-window="quit">Quit</button>
   </div>
   <p id="lobby" role="status">Connecting...</p>
-  <p id="share" hidden>Opponent joins at <code class="link"></code></p>
-  <form id="joinForm" data-app>
+  <p id="share" hidden>On your network, they join at <code class="link"></code></p>
+  <div id="invite" hidden>
+    <button id="inviteOpen" class="quiet small">Invite over the internet</button>
+    <p id="inviteReady" hidden>Invite code <code></code> <button id="copy" class="quiet small">Copy</button></p>
+    <p id="inviteNote" role="status"></p>
+  </div>
+  <form id="joinForm" hidden>
     <label for="address">Or join their game:</label>
-    <input id="address" placeholder="192.168.1.20:3000" autocomplete="off" spellcheck="false" required>
+    <input id="address" placeholder="Invite code" autocomplete="off" spellcheck="false" required>
     <button class="quiet small">Join</button>
     <p id="joinNote" role="status"></p>
   </form>
@@ -66,6 +71,7 @@
   <p class="notes">The match keeps running while this is open.</p>
   <div class="row">
     <button id="resume">Back</button>
+    <button id="leave" class="quiet" hidden>Leave friend's game</button>
     <button class="quiet" data-app data-window="quit">Quit game</button>
   </div>
 </section>

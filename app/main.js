@@ -11,7 +11,7 @@ const FIRST_PORT = 3000, LAST_PORT = 3010;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 
-app.commandLine.appendSwitch('disable-component-update');   // nothing here needs the internet
+app.commandLine.appendSwitch('disable-component-update');   // the game needs nothing from it
 
 let win, settings, hosting = null;
 
@@ -67,7 +67,7 @@ ipcMain.on('window', (e, action) => {
 });
 ipcMain.handle('join', async (e, address) => {
   const url = gameUrl(address);
-  if (!url) return 'That is not an address. It looks like 192.168.1.20:3000.';
+  if (!url) return 'That is not an invite code or an address. They look like BCDF-2345 and 192.168.1.20:3000.';
   const problem = await probe(url);
   if (problem) return `No game answered at ${url} (${problem}).`;
   // Answer the page first: opening the other game replaces it.
