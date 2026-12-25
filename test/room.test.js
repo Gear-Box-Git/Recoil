@@ -36,13 +36,14 @@ test('slots, lobby and spectators', () => {
   assert.equal(all[0].got[1].t, 'lobby');
   assert.deepEqual(all[2].last('lobby').connected, [true, true]);
 
-  tell(2, { t: 'ready' });
   tell(0, { t: 'ready' });
   assert.deepEqual(all[1].last('lobby').ready, [true, false]);
   assert.deepEqual(room.state.players.map((p) => p.active), [true, false]);
   assert.equal(room.state.phase, 'warmup');
   tell(1, { t: 'ready' });
   assert.equal(room.state.phase, 'countdown');
+  tell(2, { t: 'ready' });
+  assert.equal(all[2].last('welcome').id, -1, 'no free seat to take');
 });
 
 test('leaving frees the slot, promotes a spectator and returns the other to warmup', () => {
@@ -140,4 +141,21 @@ test('snapshots at 60 Hz carry every event', () => {
   assert.equal(snaps.length, ticks(3) / 2);
   assert.ok(snaps.every((m) => m.droppable));
   assert.deepEqual(snaps.flatMap((m) => m.e).map((e) => e.n ?? e.type), [3, 2, 1, 'roundStart']);
+});
+
+test('pressing Play takes the seat of a tab idling on the start screen', () => {
+  const { room, all, tell } = setup(3, { ready: false });
+  tell(0, { t: 'ready' });
+  tell(2, { t: 'ready' });
+  assert.equal(all[2].last('welcome').id, 1);
+  assert.equal(all[1].last('welcome').id, -1);
+  assert.equal(room.state.phase, 'countdown');
+});
+
+test('a freed seat goes first to a spectator who pressed Play', () => {
+  const { room, all, tell } = setup(4);
+  tell(3, { t: 'ready' });
+  room.leave(all[0]);
+  assert.equal(all[3].last('welcome').id, 0);
+  assert.equal(all[2].last('welcome').id, -1);
 });

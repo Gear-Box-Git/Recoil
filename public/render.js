@@ -606,7 +606,7 @@ export function createRenderer(canvas) {
     const remaining = CLOSE_DELAY - st.roundTick * DT;
     if (remaining > 0) {
       const soon = remaining <= CLOSE_WARNING;
-      text('EDGES CLOSE IN', mid, 32, 11, soon ? '#ffb45e' : '#a9b4e6', soon ? 1 : 0.7, 1, 700);
+      text('EDGES CLOSE IN', mid, 29, 15, soon ? '#ffb45e' : '#a9b4e6', soon ? 1 : 0.7, 1, 700);
       text(String(Math.ceil(remaining)), mid, 57, 28, soon ? '#ffb45e' : '#c9d1f5', soon ? 1 : 0.8, 0, 700);
     }
   }
@@ -618,7 +618,8 @@ export function createRenderer(canvas) {
     banner.size = size; banner.life = banner.max = life; banner.punch = punch;
   }
 
-  function drawBanner(dt) {
+  function drawBanner(view, dt) {
+    if (view.state.phase === 'warmup') banner.life = 0;
     if (banner.life <= 0) return;
     banner.life -= dt;
     if (banner.life <= 0) return;
@@ -815,7 +816,7 @@ export function createRenderer(canvas) {
       wash.a -= real * 2.2;
     }
     drawScore(view, real);
-    drawBanner(real);
+    drawBanner(view, real);
 
     youTag = Math.max(0, youTag - real);
     // Mine last, so it is on top.

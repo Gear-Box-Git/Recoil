@@ -28,7 +28,7 @@ const net = createNet({
   onWelcome(msg) {
     urls = msg.urls;
     left = false;
-    if (joined && msg.id >= 0) net.send({ t: 'ready' });      // dropped connection or promoted spectator
+    if (joined) net.send({ t: 'ready' });      // reconnected, or a watcher who got a seat
     refresh();
   },
   onLobby(msg) {
@@ -170,7 +170,7 @@ function frame(now) {
     net.send({ t: 'aim', a: view.aim });
   }
 
-  const key = `${net.state.phase} ${net.me}`;
+  const key = `${net.state.phase} ${net.me} ${net.state.scores}`;
   if (key !== screenKey) { screenKey = key; refresh(); }
   renderer.draw(view, dt);
 }

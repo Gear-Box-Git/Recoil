@@ -5,13 +5,14 @@
 // Every snapshot replaces the past; the ticks since then are replayed on top of it.
 import { BULLET_SPEED, DT, TICK_RATE, createState, step, timeScale } from '/shared/game.js';
 
-const SAFETY_TICKS = 2;        // extra lead on top of the round trip
+const SAFETY_TICKS = 4;        // extra lead on top of the round trip
+const LOST_AFTER = 2500;       // silence from the server that counts as a dead connection, ms
 const RESYNC_TICKS = 30;       // clock error beyond which we jump instead of easing
 const EASE_RATE = 18;          // how fast corrections to drawn positions fade, 1/s
 const TELEPORT = 220;          // corrections larger than this are not smoothed
 
 export function createNet({ onEvent, onLobby, onWelcome, onStatus }) {
-  let ws, retry;
+  let ws, heard = 0;
   let me = -1, seq = 0, rtt = 0.01;
   let base = null, fresh = false;        // newest snapshot, and whether it still needs replaying
   let clock = 0;                         // the tick we should be showing, fractional
@@ -33,13 +34,23 @@ export function createNet({ onEvent, onLobby, onWelcome, onStatus }) {
   function connect() {
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     ws.onopen = () => { onStatus(true); ping(); };
-    ws.onclose = () => {
-      onStatus(false);
-      base = null;
-      clearTimeout(retry);
-      retry = setTimeout(connect, 1000);
-    };
-    ws.onmessage = (e) => receive(JSON.parse(e.data));
+    ws.onclose = lost;
+    ws.onmessage = (e) => { heard = performance.now(); receive(JSON.parse(e.data)); };
+    heard = performance.now();
+  }
+
+  function lost() {
+    ws.onopen = ws.onclose = ws.onmessage = null;      // a dead link may take minutes to close by itself
+    ws.close();
+    base = null;
+    heard = Infinity;
+    onStatus(false);
+    setTimeout(connect, 1000);
+  }
+
+  function heartbeat() {
+    if (performance.now() - heard > LOST_AFTER) lost();
+    else ping();
   }
 
   function send(msg) { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); }
@@ -47,12 +58,9 @@ export function createNet({ onEvent, onLobby, onWelcome, onStatus }) {
 
   function receive(msg) {
     if (msg.t === 'snap') {
-      const jump = !base || Math.abs(msg.s.tick + lead() - clock) > RESYNC_TICKS;
+      if (!base) clock = msg.s.tick - 2 * RESYNC_TICKS;    // forces a jump
       base = msg.s;
       fresh = true;
-      const target = base.tick + lead();
-      if (jump) { clock = target; shown = base.tick; }
-      else clock += (target - clock) * 0.08;
       if (!document.hidden) serverEvents.push(...msg.e);
     } else if (msg.t === 'pong') {
       const sample = (performance.now() - msg.c) / 1000;
@@ -87,6 +95,12 @@ export function createNet({ onEvent, onLobby, onWelcome, onStatus }) {
   function update(dt) {
     if (!base) return;
     clock += dt * TICK_RATE;
+    if (fresh) {
+      // Once per frame, against the newest snapshot only: after a stall the stale ones arrive in a burst.
+      const error = base.tick + lead() - clock;
+      if (Math.abs(error) > RESYNC_TICKS) { clock += error; shown = base.tick; }
+      else clock += error * 0.15;
+    }
     const target = Math.max(Math.floor(clock), shown);
     const events = [];
     if (fresh) {
@@ -133,6 +147,6 @@ export function createNet({ onEvent, onLobby, onWelcome, onStatus }) {
   }
 
   connect();
-  setInterval(ping, 250);
+  setInterval(heartbeat, 250);
   return net;
 }

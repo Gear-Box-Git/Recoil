@@ -12,6 +12,7 @@ export class Room {
   state = createState();
   slots = [emptySlot(), emptySlot()];
   spectators = new Set();
+  waiting = new Set();                  // spectators who pressed Play
   #events = [];
 
   constructor(getUrls = () => []) { this.getUrls = getUrls; }
@@ -25,6 +26,7 @@ export class Room {
   }
 
   leave(client) {
+    this.waiting.delete(client);
     if (this.spectators.delete(client)) return;
     const id = this.#slotOf(client);
     if (id < 0) return;
@@ -33,9 +35,10 @@ export class Room {
     Object.assign(this.state.players[id], { active: false, lastSeq: 0 });
     if (this.state.phase !== 'warmup') enterWarmup(this.state);
 
-    const [next] = this.spectators;
+    const [next] = [...this.waiting, ...this.spectators];
     if (next) {
       this.spectators.delete(next);
+      this.waiting.delete(next);
       this.slots[id].client = next;
       this.#welcome(next, id);
     }
@@ -51,7 +54,10 @@ export class Room {
       return;
     }
     const id = this.#slotOf(client);
-    if (id < 0) return;
+    if (id < 0) {
+      if (msg.t === 'ready') this.#claimSeat(client);
+      return;
+    }
     if (msg.t === 'fire') this.#fire(this.slots[id], msg);
     else if (msg.t === 'aim') { if (Number.isFinite(msg.a)) this.state.players[id].aim = msg.a; }
     else if (msg.t === 'ready') this.#ready(id);
@@ -79,6 +85,20 @@ export class Room {
     if (seq <= slot.lastSeq || slot.shots.length >= MAX_PENDING) return;
     slot.lastSeq = seq;
     slot.shots.push({ seq, angle, tick: Math.min(tick, this.state.tick + MAX_LEAD) });
+  }
+
+  /** Someone who pressed Play takes the seat of a tab still sitting on the start screen. */
+  #claimSeat(client) {
+    const id = this.slots.findIndex((slot) => !slot.ready);
+    if (id < 0) { this.waiting.add(client); return; }
+    const idle = this.slots[id].client;
+    this.spectators.delete(client);
+    this.spectators.add(idle);
+    this.slots[id] = { ...emptySlot(), client };
+    this.state.players[id].lastSeq = 0;
+    this.#welcome(idle, -1);
+    this.#welcome(client, id);
+    this.#ready(id);
   }
 
   #ready(id) {

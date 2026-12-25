@@ -27,7 +27,7 @@ const run = (s, n, events = []) => { while (n-- > 0) G.step(s, [], events); retu
 function killPlayer(s, victim) {
   const foe = s.players[victim];
   const angle = 0;
-  s.bullets.push({ id: s.nextBullet++, owner: 1 - victim, x: foe.x - 30, y: foe.y, dx: Math.cos(angle), dy: Math.sin(angle) });
+  s.bullets.push({ id: 1000 + victim, owner: 1 - victim, x: foe.x - 30, y: foe.y, dx: Math.cos(angle), dy: Math.sin(angle) });
 }
 
 function seeded(seed) {

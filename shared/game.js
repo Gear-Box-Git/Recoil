@@ -62,7 +62,7 @@ function makePlayer(id) {
 
 export function createState() {
   const s = { tick: 0, phase: 'warmup', phaseTick: 0, roundTick: 0, round: 0,
-    players: [makePlayer(0), makePlayer(1)], bullets: [], scores: [0, 0], winner: -1, nextBullet: 1 };
+    players: [makePlayer(0), makePlayer(1)], bullets: [], scores: [0, 0], winner: -1 };
   s.players.forEach((_, i) => spawnPlayer(s, i));
   return s;
 }
@@ -201,8 +201,9 @@ function fire(s, { player, seq, angle }, emit) {
   p.vy -= dy * push;
   const speed = Math.hypot(p.vx, p.vy);
   if (speed > MAX_SPEED) { p.vx *= MAX_SPEED / speed; p.vy *= MAX_SPEED / speed; }
+  // The id comes from the shot, so prediction and server agree on which bullet is which.
   // Starts at the player's centre so a muzzle poking through a wall cannot shoot through it.
-  s.bullets.push({ id: s.nextBullet++, owner: player, x: p.x, y: p.y, dx, dy });
+  s.bullets.push({ id: seq * 2 + player, owner: player, x: p.x, y: p.y, dx, dy });
   emit('shot', { player, x: p.x + dx * PLAYER_RADIUS, y: p.y + dy * PLAYER_RADIUS, angle, ammo: p.ammo });
 }
 
