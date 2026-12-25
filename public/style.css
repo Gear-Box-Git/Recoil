@@ -28,6 +28,9 @@ h2 { margin: 0; font-size: clamp(44px, 9vw, 104px); line-height: 1.05; font-weig
 .controls { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 8px; text-align: left; }
 .controls li { display: grid; grid-template-columns: 150px 1fr; gap: 18px; }
 .controls b { color: var(--cyan); font-weight: 600; }
+.columns { display: flex; align-items: center; justify-content: center; gap: clamp(28px, 5vw, 80px); max-width: 1180px; }
+.columns > div { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: clamp(8px, 2vh, 18px); }
+@media (max-width: 999px) { .columns { flex-direction: column; gap: clamp(8px, 2vh, 18px); } .columns > div { flex: none; } }
 .notes { max-width: 34em; color: var(--dim); }
 .pickups .shield { color: #5dff9b; }
 .pickups .triple { color: #ffd84a; }

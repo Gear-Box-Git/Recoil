@@ -16,33 +16,39 @@
 <section id="start" class="screen">
   <h1>RECOIL</h1>
   <p class="rule">Shooting is the only way to move.</p>
-  <ul class="controls">
-    <li><b>Move mouse</b><span>Aim</span></li>
-    <li><b>Left click</b><span>Shoot, and get thrown the other way</span></li>
-    <li><b>Touch a surface</b><span>Reload your 3 shots</span></li>
-    <li><b>Esc</b><span>Settings, and frees the mouse</span></li>
-    <li><b>M, F</b><span>Mute, fullscreen</span></li>
-  </ul>
-  <p class="notes pickups">Fly through pickups for an edge: <b class="shield">shield</b> blocks a hit, <b class="triple">triple</b> fires three bullets, <b class="bounce">bounce</b> ricochets, <b class="endless">endless</b> needs no reload.</p>
-  <p class="notes">One hit wins the round, first to 5 wins the match. After 20 seconds the edges close in and kill on touch. Platforms stay safe.</p>
-  <div class="row">
-    <button id="play" autofocus>Play</button>
-    <button class="quiet" data-settings>Settings</button>
-    <button class="quiet" data-app data-window="quit">Quit</button>
+  <div class="columns">
+    <div>
+      <ul class="controls">
+        <li><b>Move mouse</b><span>Aim</span></li>
+        <li><b>Left click</b><span>Shoot, and get thrown the other way</span></li>
+        <li><b>Touch a surface</b><span>Reload your 3 shots</span></li>
+        <li><b>Esc</b><span>Settings, and frees the mouse</span></li>
+        <li><b>M, F</b><span>Mute, fullscreen</span></li>
+      </ul>
+      <p class="notes pickups">Fly through pickups for an edge: <b class="shield">shield</b> blocks a hit, <b class="triple">triple</b> fires three bullets, <b class="bounce">bounce</b> ricochets, <b class="endless">endless</b> needs no reload.</p>
+      <p class="notes">One hit wins the round, first to 5 wins the match. After 20 seconds the edges close in and kill on touch. Platforms stay safe.</p>
+    </div>
+    <div>
+      <div class="row">
+        <button id="play" autofocus>Play</button>
+        <button class="quiet" data-settings>Settings</button>
+        <button class="quiet" data-app data-window="quit">Quit</button>
+      </div>
+      <p id="lobby" role="status">Connecting...</p>
+      <p id="share" hidden>On your network, they join at <code class="link"></code></p>
+      <div id="invite" hidden>
+        <button id="inviteOpen" class="quiet small">Invite over the internet</button>
+        <p id="inviteReady" hidden>Invite code <code></code> <button id="copy" class="quiet small">Copy</button></p>
+        <p id="inviteNote" role="status"></p>
+      </div>
+      <form id="joinForm" hidden>
+        <label for="address">Or join their game:</label>
+        <input id="address" placeholder="Invite code" autocomplete="off" spellcheck="false" required>
+        <button class="quiet small">Join</button>
+        <p id="joinNote" role="status"></p>
+      </form>
+    </div>
   </div>
-  <p id="lobby" role="status">Connecting...</p>
-  <p id="share" hidden>On your network, they join at <code class="link"></code></p>
-  <div id="invite" hidden>
-    <button id="inviteOpen" class="quiet small">Invite over the internet</button>
-    <p id="inviteReady" hidden>Invite code <code></code> <button id="copy" class="quiet small">Copy</button></p>
-    <p id="inviteNote" role="status"></p>
-  </div>
-  <form id="joinForm" hidden>
-    <label for="address">Or join their game:</label>
-    <input id="address" placeholder="Invite code" autocomplete="off" spellcheck="false" required>
-    <button class="quiet small">Join</button>
-    <p id="joinNote" role="status"></p>
-  </form>
 </section>
 
 <section id="over" class="screen" hidden>

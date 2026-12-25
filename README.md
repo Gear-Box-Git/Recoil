@@ -1,6 +1,6 @@
 # Recoil
 
-A 1v1 LAN arena game. Shooting is the only way to move: every shot throws you the other way.
+A 1v1 arena game for two computers, on the same network or over the internet. Shooting is the only way to move: every shot throws you the other way.
 
 ![A round in progress](docs/screenshot.png)
 
@@ -17,6 +17,20 @@ The first computer runs the game, so closing it there ends the match. If the sec
 The exe is not code-signed, so Windows may show "Windows protected your PC": choose **More info**, then **Run anyway**. It unpacks itself on every start, which takes a few seconds.
 
 To build it yourself (any OS, Node.js 22 or newer): `npm install`, then `npm run build:exe`. It lands in `dist/`. `npm run app` starts the app without building.
+
+## Play over the internet
+
+Both players need the same version of Recoil. No account, port forwarding or server of your own is needed.
+
+1. One player clicks **Invite over the internet** and sends the code, such as `BCDF-2345`, to the other.
+2. The other types it into "Or join their game" and clicks **Join**.
+3. Both click **Play**. If the connection drops, the game reconnects by itself.
+
+The game runs on the inviting player's computer, and the two computers talk directly to each other. That means:
+
+- Two free public services help set up the connection, and carry no game traffic: the [PeerJS](https://peerjs.com) cloud server swaps the connection details, and Google's and Cloudflare's STUN servers tell each computer its public address. If PeerJS is down, codes do not work; LAN play still does.
+- The two players' computers learn each other's IP address, so share codes with people you trust.
+- Some mobile, office and school networks block direct connections. The game says so when that happens. Another network usually helps; a TURN relay can be added to `ICE_SERVERS` in `public/p2p.js`.
 
 ## Screen and mouse settings
 
@@ -76,8 +90,10 @@ Gravity, recoil, bullet speed, ammo, pickups and the rest are constants at the t
 - `shared/game.js`: rules and physics at 120 ticks per second, used by both the server and the browsers.
 - `server/`: zero-dependency web and WebSocket server. It decides every hit.
 - `app/`: the desktop app (Electron): its window, screen settings, and finding or hosting a game.
+- `public/vendor/`: the [PeerJS](https://github.com/peers/peerjs) client (MIT licence), loaded only for internet play.
 - `server/discovery.js`: the search for games on the network.
 - `public/net.js`: runs your own shots immediately and reconciles with the server, so movement has no network delay.
+- `public/p2p.js`, `public/online.js`: invite codes and the direct WebRTC link. The host's page passes its guest's messages to its own server.
 - `public/render.js`, `public/audio.js`: drawing, effects and synthesised sound.
 
 Run the tests with `npm test`.

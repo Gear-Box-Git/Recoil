@@ -2,17 +2,18 @@
 //
 // The host's page gets an invite code and passes everything its guest sends to its own game server,
 // so to that server a guest looks like any other player. The guest's page talks to the link instead
-// of a WebSocket. Two public services help the players find each other, then drop out:
-export const SIGNAL_URL = 'wss://0.peerjs.com/peerjs?key=peerjs';                                   // swaps the connection details
+// of a WebSocket. Two free public services help the players find each other and carry no game traffic:
+export const SIGNAL = {};                // PeerJS client options; empty means the public PeerJS cloud, which swaps the connection details
 export const ICE_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];   // tells a player their public address
 // Some mobile and office networks block direct links. A TURN relay added to ICE_SERVERS would cover those.
 
 const PREFIX = 'recoil-';
 const ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ23456789';      // no vowels, so codes never spell words
+const FAST_CHANNEL = 100;                // both sides open it under this number, so it needs no handshake
 const CONNECT_TIMEOUT = 15000;
 const SILENCE = 2500;                    // a guest who says nothing for this long is gone, ms
-const SIGNAL_BEAT = 5000;
 const SIGNAL_RETRY = 3000;
+const REFUSAL_TIME = 1000;               // for the reason to arrive before the link closes, ms
 const BACKED_UP = 16 * 1024;             // unsent bytes above which droppable messages are skipped
 
 export const PROBLEMS = {
@@ -62,77 +63,47 @@ export function isDroppable(text) {
   return msg.t === 'aim' || msg.t === 'ping' || msg.t === 'pong' || (msg.t === 'snap' && msg.e.length === 0);
 }
 
-// ---- the invite service --------------------------------------------------------
-function openSignal(id, token, { onOpen, onMessage, onClose }) {
-  const ws = new WebSocket(`${SIGNAL_URL}&id=${id}&token=${token}`);
-  let done = false;
-  const beat = setInterval(() => send({ type: 'HEARTBEAT' }), SIGNAL_BEAT);
-  function send(msg) { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); }
-  function close() { done = true; clearInterval(beat); ws.close(); }
-  function fail(reason) { if (!done) { close(); onClose(reason); } }
-  ws.onclose = () => fail('signal');
-  ws.onmessage = (e) => {
-    if (done) return;
-    const msg = JSON.parse(e.data);
-    if (msg.type === 'OPEN') onOpen?.();
-    else if (msg.type === 'ID-TAKEN') fail('taken');
-    else if (msg.type === 'ERROR') fail('signal');
-    else onMessage(msg);
-  };
-  return { send, close };
+let library;
+/** The PeerJS client is only loaded, and its service only contacted, once someone wants to play over the internet. */
+async function openPeer(id) {
+  library ??= import('/vendor/peerjs-1.5.5.min.js');
+  await library;
+  return new window.Peer(id, { ...SIGNAL, debug: 0, config: { iceServers: ICE_SERVERS } });
 }
 
 // ---- the direct link -------------------------------------------------------------
-/** One side of a link. `signal(payload)` sends to the other side's accept(). */
-function createLink({ signal, onOpen, onMessage, onClose }) {
-  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-  const sure = pc.createDataChannel('sure', { negotiated: true, id: 0 });
-  const fast = pc.createDataChannel('fast', { negotiated: true, id: 1, ordered: false, maxRetransmits: 0 });
-  let opened = false, closed = false, work = Promise.resolve();
+/** Wraps a PeerJS connection and adds a second channel on which late messages are dropped instead of waited for. */
+function createLink(conn, { onOpen, onMessage, onClose }) {
+  let fast = null, opened = false, closed = false;
   const timer = setTimeout(close, CONNECT_TIMEOUT, 'blocked');
+  const receive = (text) => { if (!closed && typeof text === 'string') onMessage(text); };
 
-  const inOrder = (task) => { work = work.then(() => closed || task()).catch(() => close('blocked')); };
-  const describe = async () => {
-    await pc.setLocalDescription();
-    signal({ sdp: pc.localDescription.toJSON() });
-  };
   function close(reason = 'lost') {
     if (closed) return;
     closed = true;
     clearTimeout(timer);
-    pc.close();
+    conn.close();
     onClose(reason);
   }
 
-  pc.onicecandidate = (e) => { if (e.candidate) signal({ candidate: e.candidate.toJSON() }); };
-  pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') close(opened ? 'lost' : 'blocked'); };
-  for (const channel of [sure, fast]) {
-    channel.onopen = () => {
-      if (opened || closed || sure.readyState !== 'open' || fast.readyState !== 'open') return;
-      opened = true;
-      clearTimeout(timer);
-      onOpen();
-    };
-    channel.onclose = () => close();
-    channel.onmessage = (e) => { if (!closed) onMessage(e.data); };
-  }
+  conn.on('open', () => {
+    if (closed) return;
+    fast = conn.peerConnection.createDataChannel('fast', { negotiated: true, id: FAST_CHANNEL, ordered: false, maxRetransmits: 0 });
+    fast.onmessage = (e) => receive(e.data);
+    opened = true;
+    clearTimeout(timer);
+    onOpen();
+  });
+  conn.on('data', receive);
+  conn.on('close', () => close(opened ? 'lost' : 'blocked'));
+  conn.on('error', () => close(opened ? 'lost' : 'blocked'));
 
   return {
     close,
-    offer() { inOrder(describe); },
-    accept({ sdp, candidate }) {
-      inOrder(async () => {
-        if (sdp) {
-          await pc.setRemoteDescription(sdp);
-          if (sdp.type === 'offer') await describe();
-        } else if (candidate) await pc.addIceCandidate(candidate);
-      });
-    },
     send(text) {
-      const droppable = isDroppable(text);
-      const channel = droppable ? fast : sure;
-      if (channel.readyState !== 'open' || (droppable && channel.bufferedAmount > BACKED_UP)) return;
-      channel.send(text);
+      if (closed || !opened) return;
+      if (!isDroppable(text) || fast.readyState === 'connecting') conn.send(text);
+      else if (fast.readyState === 'open' && fast.bufferedAmount <= BACKED_UP) fast.send(text);
     },
   };
 }
@@ -140,109 +111,118 @@ function createLink({ signal, onOpen, onMessage, onClose }) {
 // ---- host ------------------------------------------------------------------------
 /** Keeps an invite open until the page closes. onChange({ code, up }) runs whenever either changes. */
 export function openInvite({ serverUrl, onChange }) {
-  const token = randomText(12);
-  let code = newCode(), version, signal, guest = null;
+  let code = newCode(), used = false, version, peer, guest = null;
 
-  function prepare() {
-    loadRules().then((v) => { version = v; listen(); }, () => setTimeout(prepare, SIGNAL_RETRY));
+  async function listen() {
+    try {
+      version = await loadRules();
+      peer = await openPeer(PREFIX + code);
+    } catch { return retry(); }
+    peer.on('open', () => { used = true; onChange({ code, up: true }); });
+    peer.on('connection', welcome);
+    peer.on('error', (err) => { if (err.type === 'unavailable-id' && !used) code = newCode(); });
+    peer.on('disconnected', retry);      // from the invite service only: a guest who is already in stays in
   }
 
-  function listen() {
-    signal = openSignal(PREFIX + code, token, {
-      onOpen() { onChange({ code, up: true }); },
-      onMessage: receive,
-      onClose(reason) {
-        if (reason === 'taken') code = newCode();
-        onChange({ code, up: false });
-        setTimeout(listen, reason === 'taken' ? 0 : SIGNAL_RETRY);
-      },
-    });
+  function retry() {
+    onChange({ code, up: false });
+    setTimeout(() => { if (peer && !peer.destroyed) peer.reconnect(); else listen(); }, SIGNAL_RETRY);
   }
 
-  function receive({ type, src, payload }) {
-    if (!payload) return;
-    if (type === 'CANDIDATE' && guest?.src === src && guest.attempt === payload.attempt) guest.link.accept(payload);
-    if (type !== 'OFFER') return;
-    const reply = (kind, body) => signal.send({ type: kind, dst: src, payload: { attempt: payload.attempt, ...body } });
-    if (payload.version !== version) return reply('ANSWER', { error: 'version' });
-    if (guest && guest.src !== src) return reply('ANSWER', { error: 'busy' });
-    guest?.link.close();                   // the same player, back after losing the connection
-    const mine = guest = { src, attempt: payload.attempt, link: createGuest(reply, () => { if (guest === mine) guest = null; }) };
-    guest.link.accept(payload);
+  function welcome(conn) {
+    const { version: theirs, player } = conn.metadata ?? {};
+    if (theirs !== version) return refuse(conn, 'version');
+    if (guest && guest.player !== player) return refuse(conn, 'busy');
+    guest?.link.close();                 // the same player, back after losing the connection
+    const mine = guest = { player, link: seatGuest(conn, serverUrl, () => { if (guest === mine) guest = null; }) };
   }
 
-  /** A link whose messages go to and from a seat on this computer's game server. */
-  function createGuest(reply, onGone) {
-    let ws, watch, heard;
-    const link = createLink({
-      signal: (body) => reply(body.sdp ? 'ANSWER' : 'CANDIDATE', body),
-      onOpen() {
-        ws = new WebSocket(serverUrl);
-        ws.onmessage = (e) => link.send(e.data);
-        ws.onclose = () => link.close();
-        heard = performance.now();
-        watch = setInterval(() => { if (performance.now() - heard > SILENCE) link.close(); }, 500);
-      },
-      onMessage(text) {
-        heard = performance.now();
-        if (ws?.readyState === WebSocket.OPEN) ws.send(text);
-      },
-      onClose() {
-        clearInterval(watch);
-        ws?.close();
-        onGone();
-      },
-    });
-    return link;
-  }
+  listen();
+}
 
-  prepare();
+function refuse(conn, reason) {
+  const link = createLink(conn, {
+    onOpen() {
+      link.send(JSON.stringify({ t: 'refused', reason }));
+      setTimeout(link.close, REFUSAL_TIME);
+    },
+    onMessage() {},
+    onClose() {},
+  });
+}
+
+/** A link whose messages go to and from a seat on this computer's game server. */
+function seatGuest(conn, serverUrl, onGone) {
+  let ws, watch, heard;
+  const link = createLink(conn, {
+    onOpen() {
+      ws = new WebSocket(serverUrl);
+      ws.onmessage = (e) => link.send(e.data);
+      ws.onclose = () => link.close();
+      heard = performance.now();
+      watch = setInterval(() => { if (performance.now() - heard > SILENCE) link.close(); }, 500);
+    },
+    onMessage(text) {
+      heard = performance.now();
+      if (ws.readyState === WebSocket.OPEN) ws.send(text);
+    },
+    onClose() {
+      clearInterval(watch);
+      ws?.close();
+      onGone();
+    },
+  });
+  return link;
 }
 
 // ---- guest -----------------------------------------------------------------------
 /** Returns an opener for net.use(): every call makes one attempt to reach the host of `code`. */
 export function guestOf(code) {
-  const id = `${PREFIX}guest-${randomText(12)}`, token = randomText(12);
-  let attempt = 0;
+  const player = randomText(12);         // lets the host recognise us when we come back
 
   return ({ onOpen, onMessage, onClose }) => {
-    const current = ++attempt, dst = PREFIX + code;
-    let link = null, signal = null, over = false;
+    let link = null, peer = null, accepted = false, over = false;
     const timer = setTimeout(finish, CONNECT_TIMEOUT, 'signal');      // until the invite service answers
 
     function finish(reason) {
       if (over) return;
       over = true;
       clearTimeout(timer);
-      signal?.close();
       link?.close();
+      peer?.destroy();
       onClose(reason);
     }
 
-    loadRules().then((version) => {
-      if (over) return;
-      signal = openSignal(id, token, {
-        onOpen() {
-          clearTimeout(timer);
-          link = createLink({
-            signal: (body) => signal.send({ type: body.sdp ? 'OFFER' : 'CANDIDATE', dst, payload: { attempt: current, version, ...body } }),
-            onOpen() { signal.close(); onOpen(); },
-            onMessage,
-            onClose: finish,
-          });
-          link.offer();
-        },
-        onMessage({ type, src, payload }) {
-          if (src !== dst) return;
-          if (type === 'EXPIRE' || type === 'LEAVE') finish('code');
-          else if (payload?.attempt !== current) return;
-          else if (payload.error) finish(payload.error in PROBLEMS ? payload.error : 'lost');
-          else link.accept(payload);
-        },
-        onClose: () => finish('signal'),
+    async function start() {
+      const version = await loadRules();
+      const opening = await openPeer(`${PREFIX}guest-${randomText(12)}`);
+      if (over) return opening.destroy();
+      peer = opening;
+      peer.on('error', (err) => {
+        if (err.type === 'peer-unavailable') finish('code');
+        else if (!link) finish('signal');
       });
-    }, () => finish('lost'));
+      peer.on('open', () => {
+        if (link) return;
+        clearTimeout(timer);
+        link = createLink(peer.connect(PREFIX + code, { reliable: true, serialization: 'raw', metadata: { version, player } }), {
+          onOpen() {},                     // the first message tells whether the host lets us in
+          onMessage(text) {
+            const refusal = text.startsWith('{"t":"refused"') && JSON.parse(text).reason;
+            if (refusal) return finish(refusal in PROBLEMS ? refusal : 'lost');
+            if (!accepted) {
+              accepted = true;
+              peer.disconnect();           // the invite service has done its part
+              onOpen();
+            }
+            onMessage(text);
+          },
+          onClose: finish,
+        });
+      });
+    }
 
+    start().catch(() => finish('signal'));
     return { send: (text) => link?.send(text), close: () => finish('lost') };
   };
 }
