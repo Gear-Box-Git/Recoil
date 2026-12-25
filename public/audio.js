@@ -139,6 +139,23 @@ export function createAudio() {
       if (ev.reloaded) melody(v, [988, 1480], { step: 0.045, dur: 0.075, vol: 0.28 });
     },
 
+    pickupSpawn(ev) {
+      melody(voice(0.35, ev.x), [784, 1175], { step: 0.07, dur: 0.14, vol: 0.4, type: 'sine' });
+    },
+
+    pickup(ev, myId) {
+      const mine = myId === -1 || ev.player === myId;
+      if (mine) melody(voice(0.8, ev.x), [659, 880, 1319], { step: 0.055, dur: 0.13, vol: 0.5 });
+      else melody(voice(0.5, ev.x), [523, 392], { step: 0.07, dur: 0.13, vol: 0.5 });
+    },
+
+    shieldBreak(ev) {
+      const v = voice(1, ev.x);
+      v.noise(6000, 1200, { dur: 0.22, vol: 0.7, filter: 'bandpass', q: 1.2 });
+      v.tone(1760, 520, { dur: 0.25, vol: 0.4, type: 'triangle' });
+      v.tone(200, 70, { dur: 0.18, vol: 0.7 });
+    },
+
     empty(ev) {
       const v = voice(1.2, ev.x);
       v.noise(2600, 2600, { dur: 0.02, vol: 0.9, filter: 'bandpass', q: 3 });

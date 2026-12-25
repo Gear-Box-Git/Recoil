@@ -15,6 +15,18 @@ export const SURFACE_FRICTION = 5;      // how quickly you stop sliding along a 
 export const REST_RELOAD = 0.35;        // landing reloads at once; staying put on a surface reloads after this long
 export const MIN_AIR_TIME = 0.25;       // a landing after a shorter hop than this counts as staying put
 
+// Pickups. Fly through one to take it. Taking another replaces the last one, except the shield, which is kept as well.
+export const PICKUPS = ['shield', 'triple', 'bounce', 'endless'];   // remove any you dislike; [] turns pickups off
+export const FIRST_PICKUP = 2;          // time into the round before the first one appears
+export const NEXT_PICKUP = 5;           // time after one is taken before the next appears
+export const PICKUP_RADIUS = 20;
+export const TRIPLE_SHOTS = 3;          // triple: shots that fire three bullets
+export const TRIPLE_SPREAD = 0.15;      // angle between those bullets, radians
+export const BOUNCE_SHOTS = 3;          // bounce: shots whose bullets bounce off surfaces
+export const BOUNCES = 2;               // times each of those bullets bounces
+export const ENDLESS_TIME = 4;          // endless: shooting uses no ammo for this long
+export const SHIELD_GRACE = 0.3;        // after a shield breaks, bullets cannot hurt you for this long
+
 export const WINS_NEEDED = 5;
 export const CLOSE_DELAY = 20;          // the edges turn deadly and start moving after this long
 export const CLOSE_WARNING = 3;         // heads-up before that happens
@@ -42,6 +54,11 @@ export const PLATFORMS = [
 ];
 // Where the edges stop. Every platform stays inside, so platforms are always safe.
 export const FINAL_EDGES = { l: 240, t: 125, r: 1360, b: 775 };
+// Places a pickup can appear. All stay inside FINAL_EDGES, clear of platforms.
+export const PICKUP_SPOTS = [
+  { x: 800, y: 320 }, { x: 800, y: 585 }, { x: 800, y: 170 }, { x: 800, y: 735 },
+  { x: 560, y: 320 }, { x: 1040, y: 320 }, { x: 560, y: 620 }, { x: 1040, y: 620 },
+];
 export const SPAWNS = [
   { x: 395, y: 468 - PLAYER_RADIUS, aim: 0 },
   { x: 1205, y: 468 - PLAYER_RADIUS, aim: Math.PI },
@@ -57,12 +74,14 @@ export const ticks = (seconds) => Math.round(seconds * TICK_RATE);
 // ============================================================================
 function makePlayer(id) {
   return { id, active: false, x: 0, y: 0, vx: 0, vy: 0, aim: 0, ammo: MAX_AMMO, alive: true,
-    cooldown: 0, touching: true, air: 0, rest: 0, lastSeq: 0 };
+    cooldown: 0, touching: true, air: 0, rest: 0, lastSeq: 0,
+    shield: false, grace: 0, power: null, powerLeft: 0 };   // powerLeft: shots, or ticks for 'endless'
 }
 
 export function createState() {
   const s = { tick: 0, phase: 'warmup', phaseTick: 0, roundTick: 0, round: 0,
-    players: [makePlayer(0), makePlayer(1)], bullets: [], scores: [0, 0], winner: -1 };
+    players: [makePlayer(0), makePlayer(1)], bullets: [], scores: [0, 0], winner: -1,
+    pickup: null, pickupIn: ticks(FIRST_PICKUP) };             // pickup: { type, x, y }
   s.players.forEach((_, i) => spawnPlayer(s, i));
   return s;
 }
@@ -70,7 +89,7 @@ export function createState() {
 export function spawnPlayer(s, i) {
   const { x, y, aim } = SPAWNS[i];
   Object.assign(s.players[i], { x, y, vx: 0, vy: 0, aim, ammo: MAX_AMMO, alive: true,
-    cooldown: 0, touching: true, air: 0, rest: 0 });
+    cooldown: 0, touching: true, air: 0, rest: 0, shield: false, grace: 0, power: null, powerLeft: 0 });
 }
 
 function setPhase(s, phase) { s.phase = phase; s.phaseTick = 0; }
@@ -81,6 +100,8 @@ function resetRound(s) {
   s.bullets = [];
   s.roundTick = 0;
   s.winner = -1;
+  s.pickup = null;
+  s.pickupIn = ticks(FIRST_PICKUP);
 }
 
 /** Free flight while waiting for an opponent: no hits, no closing edges. */
@@ -166,7 +187,8 @@ export function step(s, shots = [], events = null, predict = false) {
   const deaths = [];
   for (const p of s.players) if (p.active && p.alive) movePlayer(p, edges, dt, emit, deaths);
   if (collidePlayers(s)) for (const p of s.players) keepOutside(p, edges);
-  moveBullets(s, edges, dt, emit, deaths);
+  if (s.phase === 'playing' || s.phase === 'warmup') updatePickup(s, emit, predict);
+  moveBullets(s, edges, dt, emit, deaths, predict);
 
   if (s.phase === 'playing' && !predict && deaths.length) {
     const dead = [false, false];
@@ -191,7 +213,9 @@ function fire(s, { player, seq, angle }, emit) {
   if (!canShoot(s, p, LATE_SHOT_GRACE)) return;
   const dx = Math.cos(angle), dy = Math.sin(angle);
   p.aim = angle;
-  p.ammo--;
+  const power = p.power;
+  if (power !== 'endless') p.ammo--;
+  if ((power === 'triple' || power === 'bounce') && --p.powerLeft <= 0) p.power = null;
   p.cooldown = ticks(FIRE_COOLDOWN);
   p.rest = 0;
   // Cancel part of any motion toward the shot, so a save against a fast fall still feels strong.
@@ -203,12 +227,18 @@ function fire(s, { player, seq, angle }, emit) {
   if (speed > MAX_SPEED) { p.vx *= MAX_SPEED / speed; p.vy *= MAX_SPEED / speed; }
   // The id comes from the shot, so prediction and server agree on which bullet is which.
   // Starts at the player's centre so a muzzle poking through a wall cannot shoot through it.
-  s.bullets.push({ id: seq * 2 + player, owner: player, x: p.x, y: p.y, dx, dy });
-  emit('shot', { player, x: p.x + dx * PLAYER_RADIUS, y: p.y + dy * PLAYER_RADIUS, angle, ammo: p.ammo });
+  for (const side of power === 'triple' ? [0, -1, 1] : [0]) {
+    const a = angle + side * TRIPLE_SPREAD;
+    s.bullets.push({ id: (seq * 2 + player) * 3 + side + 1, owner: player, x: p.x, y: p.y,
+      dx: Math.cos(a), dy: Math.sin(a), bounces: power === 'bounce' ? BOUNCES : 0 });
+  }
+  emit('shot', { player, x: p.x + dx * PLAYER_RADIUS, y: p.y + dy * PLAYER_RADIUS, angle, ammo: p.ammo, power });
 }
 
 function movePlayer(p, edges, dt, emit, deaths) {
   if (p.cooldown > 0) p.cooldown--;
+  if (p.grace > 0) p.grace--;
+  if (p.power === 'endless' && --p.powerLeft <= 0) p.power = null;
   p.vy += GRAVITY * dt;
   p.x += p.vx * dt;
   p.y += p.vy * dt;
@@ -291,16 +321,61 @@ function collidePlayers(s) {
   return true;
 }
 
-function moveBullets(s, edges, dt, emit, deaths) {
+/** Pickups appear only on the server, but both sides take them so the effect is instant. */
+function updatePickup(s, emit, predict) {
+  if (!s.pickup) {
+    if (predict || !PICKUPS.length || --s.pickupIn > 0) return;
+    const type = PICKUPS[Math.floor(Math.random() * PICKUPS.length)];
+    const { x, y } = pickupSpot(s);
+    s.pickup = { type, x, y };
+    emit('pickupSpawn', { kind: type, x, y });
+    return;
+  }
+  const { type, x, y } = s.pickup;
+  const reach = PLAYER_RADIUS + PICKUP_RADIUS;
+  const [taker] = s.players
+    .filter((p) => p.active && p.alive && Math.hypot(p.x - x, p.y - y) < reach)
+    .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+  if (!taker) return;
+  if (type === 'shield') taker.shield = true;
+  else {
+    taker.power = type;
+    taker.powerLeft = type === 'triple' ? TRIPLE_SHOTS : type === 'bounce' ? BOUNCE_SHOTS : ticks(ENDLESS_TIME);
+    if (type === 'endless') taker.ammo = MAX_AMMO;
+  }
+  s.pickup = null;
+  s.pickupIn = ticks(NEXT_PICKUP);
+  emit('pickup', { player: taker.id, kind: type, x, y });
+}
+
+/** A random one of the three spots that are most evenly far from both players. */
+function pickupSpot(s) {
+  const players = s.players.filter((p) => p.active && p.alive);
+  const rated = PICKUP_SPOTS.map((spot) => {
+    const d = players.map((p) => Math.hypot(p.x - spot.x, p.y - spot.y));
+    const near = Math.min(...d);
+    return { spot, unfair: Math.max(...d) - near + (near < 160 ? 1000 : 0) };
+  }).sort((a, b) => a.unfair - b.unfair);
+  return rated[Math.floor(Math.random() * 3)].spot;
+}
+
+function moveBullets(s, edges, dt, emit, deaths, predict) {
   const r = BULLET_RADIUS;
   s.bullets = s.bullets.filter((b) => {
     const mx = b.dx * BULLET_SPEED * dt, my = b.dy * BULLET_SPEED * dt;
-    let t = Infinity, victim = null;
-    if (mx < 0) t = Math.min(t, (edges.l + r - b.x) / mx);
-    if (mx > 0) t = Math.min(t, (edges.r - r - b.x) / mx);
-    if (my < 0) t = Math.min(t, (edges.t + r - b.y) / my);
-    if (my > 0) t = Math.min(t, (edges.b - r - b.y) / my);
-    for (const q of PLATFORMS) t = Math.min(t, rayBox(b.x, b.y, mx, my, q.x - r, q.y - r, q.x + q.w + r, q.y + q.h + r));
+    let t = Infinity, flip = 'x', victim = null;     // flip: which direction a bounce reverses
+    const surface = (at, axis) => { if (at < t) { t = at; flip = axis; } };
+    if (mx < 0) surface((edges.l + r - b.x) / mx, 'x');
+    if (mx > 0) surface((edges.r - r - b.x) / mx, 'x');
+    if (my < 0) surface((edges.t + r - b.y) / my, 'y');
+    if (my > 0) surface((edges.b - r - b.y) / my, 'y');
+    for (const q of PLATFORMS) {
+      const at = rayBox(b.x, b.y, mx, my, q.x - r, q.y - r, q.x + q.w + r, q.y + q.h + r);
+      if (at === Infinity) continue;
+      const x = b.x + mx * at;                    // on a left or right face, or else on the top or bottom
+      const side = Math.min(Math.abs(x - (q.x - r)), Math.abs(x - (q.x + q.w + r))) < 1e-6;
+      surface(at, side ? 'x' : 'y');
+    }
     const foe = s.players[1 - b.owner];           // only ever test the opponent: your own bullets pass through you
     if (s.phase === 'playing' && foe.active && foe.alive) {
       const th = rayCircle(b.x, b.y, mx, my, foe.x, foe.y, PLAYER_RADIUS + r);
@@ -309,9 +384,24 @@ function moveBullets(s, edges, dt, emit, deaths) {
     t = Math.max(0, t);
     if (t > 1) { b.x += mx; b.y += my; return true; }
     const x = b.x + mx * t, y = b.y + my * t, angle = Math.atan2(b.dy, b.dx);
-    if (victim) deaths.push({ player: victim.id, cause: 'bullet', x: victim.x, y: victim.y, angle });
-    else emit('impact', { owner: b.owner, x, y, angle });
-    return false;
+    if (victim) {
+      if (victim.grace > 0) return false;
+      if (victim.shield) {
+        if (!predict) {
+          victim.shield = false;
+          victim.grace = ticks(SHIELD_GRACE);
+          emit('shieldBreak', { player: victim.id, x: victim.x, y: victim.y, angle });
+        }
+      } else deaths.push({ player: victim.id, cause: 'bullet', x: victim.x, y: victim.y, angle });
+      return false;
+    }
+    emit('impact', { owner: b.owner, x, y, angle });
+    if (!(b.bounces > 0)) return false;
+    b.bounces--;
+    if (flip === 'x') b.dx = -b.dx; else b.dy = -b.dy;
+    b.x = x + b.dx * 0.01;                        // just off the surface, so it is not hit again
+    b.y = y + b.dy * 0.01;
+    return true;
   });
 }
 
