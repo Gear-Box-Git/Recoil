@@ -7,12 +7,16 @@ import { BULLET_SPEED, DT, TICK_RATE, createState, step, timeScale } from '/shar
 
 const SAFETY_TICKS = 4;        // extra lead on top of the round trip
 const LOST_AFTER = 2500;       // silence from the server that counts as a dead connection, ms
+const FRIEND_PATIENCE = 40000; // reaching someone over the internet takes longer; the link gives up by itself, ms
 const RESYNC_TICKS = 30;       // clock error beyond which we jump instead of easing
 const EASE_RATE = 18;          // how fast corrections to drawn positions fade, 1/s
 const TELEPORT = 220;          // corrections larger than this are not smoothed
 
+export const SERVER_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+
 export function createNet({ onEvent, onLobby, onWelcome, onStatus }) {
-  let ws, heard = 0;
+  let link = null, up = false, heard = 0, retry;
+  let openLink = openSocket;             // how to reach the game: this page's server, or a friend's
   let me = -1, seq = 0, rtt = 0.01;
   let base = null, fresh = false;        // newest snapshot, and whether it still needs replaying
   let clock = 0;                         // the tick we should be showing, fractional
@@ -29,38 +33,66 @@ export function createNet({ onEvent, onLobby, onWelcome, onStatus }) {
     send,
     fire,
     update,
+    use,
   };
 
+  function openSocket({ onOpen, onMessage, onClose }) {
+    const ws = new WebSocket(SERVER_URL);
+    ws.onopen = onOpen;
+    ws.onclose = onClose;
+    ws.onmessage = (e) => onMessage(e.data);
+    return { send: (text) => ws.send(text), close: () => ws.close() };
+  }
+
   function connect() {
-    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-    ws.onopen = () => { onStatus(true); ping(); };
-    ws.onclose = lost;
-    ws.onmessage = (e) => { heard = performance.now(); receive(JSON.parse(e.data)); };
-    heard = performance.now();
+    const mine = {};                                   // a dropped link may still report things: ignore those
+    const ifCurrent = (run) => (arg) => { if (link === mine) run(arg); };
+    link = mine;
+    heard = performance.now() + (openLink === openSocket ? 0 : FRIEND_PATIENCE);
+    Object.assign(mine, openLink({
+      onOpen: ifCurrent(() => { up = true; heard = performance.now(); onStatus(true); ping(); }),
+      onMessage: ifCurrent((text) => { heard = performance.now(); receive(JSON.parse(text)); }),
+      onClose: ifCurrent(lost),
+    }));
+  }
+
+  function drop() {
+    const old = link;
+    link = null;
+    up = false;
+    base = null;
+    clearTimeout(retry);
+    old?.close?.();                                    // may take minutes when the network is dead
+    onStatus(false);
   }
 
   function lost() {
-    ws.onopen = ws.onclose = ws.onmessage = null;      // a dead link may take minutes to close by itself
-    ws.close();
-    base = null;
-    heard = Infinity;
-    onStatus(false);
-    setTimeout(connect, 1000);
+    drop();
+    if (!link) retry = setTimeout(connect, 1000);        // unless closing it already led somewhere else
+  }
+
+  /** Switch to the game behind `open`, or back to this page's own server with null. */
+  function use(open) {
+    openLink = open ?? openSocket;
+    drop();
+    connect();
   }
 
   function heartbeat() {
-    if (performance.now() - heard > LOST_AFTER) lost();
+    if (link && performance.now() - heard > LOST_AFTER) lost();
     else ping();
   }
 
-  function send(msg) { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); }
+  function send(msg) { if (up) link.send(JSON.stringify(msg)); }
   function ping() { send({ t: 'ping', c: performance.now() }); }
 
   function receive(msg) {
     if (msg.t === 'snap') {
       if (!base) clock = msg.s.tick - 2 * RESYNC_TICKS;    // forces a jump
-      base = msg.s;
-      fresh = true;
+      if (!base || msg.s.tick > base.tick) {               // over the internet they can arrive out of order
+        base = msg.s;
+        fresh = true;
+      }
       if (!document.hidden) serverEvents.push(...msg.e);
     } else if (msg.t === 'pong') {
       const sample = (performance.now() - msg.c) / 1000;

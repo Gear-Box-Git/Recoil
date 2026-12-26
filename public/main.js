@@ -1,6 +1,7 @@
 import { canShoot, edgesAt, timeScale } from '/shared/game.js';
 import { createAudio } from './audio.js';
-import { createNet } from './net.js';
+import { SERVER_URL, createNet } from './net.js';
+import { createOnline } from './online.js';
 import { createPointer } from './pointer.js';
 import { createRenderer } from './render.js';
 import { createSettings } from './settings.js';
@@ -14,7 +15,7 @@ const canvas = $('arena');
 const renderer = createRenderer(canvas);
 const audio = createAudio();
 
-let online = false, joined = false, left = false, urls = [];
+let connected = false, joined = false, left = false, urls = [];
 let lobby = { connected: [false, false], ready: [false, false], rematch: [false, false] };
 let clickAt = -Infinity;
 let escAt = -Infinity;
@@ -54,8 +55,10 @@ const net = createNet({
     lobby = msg;
     refresh();
   },
-  onStatus(up) { online = up; refresh(); },
+  onStatus(up) { connected = up; refresh(); },
 });
+
+const online = createOnline({ net, serverUrl: SERVER_URL, onChange: refresh, onReturn() { joined = left = false; settings.close(); } });
 
 // ---- screens around the arena ----------------------------------------------
 let screenKey = '', holding = false;
@@ -69,19 +72,20 @@ function show(id, text) {
 function refresh() {
   const { phase, winner, scores } = net.state;
   const me = net.me, foe = 1 - me;
-  const over = online && phase === 'matchOver' && (joined || me < 0);
+  const over = connected && phase === 'matchOver' && (joined || me < 0);
   const watching = me < 0 && joined;
   const link = urls[0] ?? location.origin;
+  const where = online.code ? `with code ${online.code}` : `at ${link}`;
 
   $('start').hidden = joined;
-  $('play').disabled = !online;
-  $('play').textContent = online && me < 0 ? 'Watch' : 'Play';
-  $('lobby').textContent = !online ? 'Connecting to the game...'
+  $('play').disabled = !connected;
+  $('play').textContent = connected && me < 0 ? 'Watch' : 'Play';
+  $('lobby').textContent = !connected ? 'Connecting to the game...'
     : me < 0 ? 'Two players are already in. You can watch until a spot opens.'
     : lobby.ready[foe] ? 'Your opponent is ready.'
     : lobby.connected[foe] ? 'Your opponent is here.' : 'Waiting for an opponent to join.';
-  $('share').hidden = !online || me < 0 || lobby.connected[foe];
-  $('joinForm').hidden = !settings.inApp || $('share').hidden;
+  $('share').hidden = !connected || online.isGuest || me < 0 || lobby.connected[foe];
+  online.render(connected && me >= 0 && !lobby.connected[foe]);
   $('share').querySelector('code').textContent = link;
 
   $('over').hidden = !over || !joined;
@@ -96,14 +100,14 @@ function refresh() {
   }
 
   const waiting = joined && me >= 0 && phase === 'warmup';
-  show('banner', !joined ? '' : !online ? 'Connection lost. Reconnecting...'
-    : waiting && left ? `Opponent left. They can rejoin at ${link}`
+  show('banner', !joined ? '' : !connected ? 'Connection lost. Reconnecting...'
+    : waiting && left ? `Opponent left. They can rejoin ${where}`
     : waiting && lobby.connected[foe] ? 'Opponent is on the start screen. Practise while you wait.'
-    : waiting ? `Practise while you wait. Opponent joins at ${link}`
+    : waiting ? `Practise while you wait. Opponent joins ${where}`
     : watching && phase === 'warmup' ? 'Watching. Waiting for a match to start.'
     : mouseFreed && !settings.isOpen && settings.lockMouse && !over && !watching ? 'Click to keep the mouse in the game.' : '');
 
-  const playing = joined && online && !over && !watching;
+  const playing = joined && connected && !over && !watching;
   view.showCursor = playing && !settings.isOpen;
   document.body.classList.toggle('playing', view.showCursor);
   const hold = view.showCursor && settings.lockMouse && !mouseFreed;
@@ -111,7 +115,7 @@ function refresh() {
 }
 
 function join() {
-  if (joined || !online) return;
+  if (joined || !connected) return;
   joined = true;
   audio.unlock();
   net.send({ t: 'ready' });

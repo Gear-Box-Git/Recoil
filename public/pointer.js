@@ -36,6 +36,7 @@ export function createPointer(canvas, { sensitivity, onLost }) {
   addEventListener('pointerdown', (e) => { if (!pointer.captured) follow(e); }, true);
 
   document.addEventListener('pointerlockchange', () => {
+    if (pointer.captured && !wanted) document.exitPointerLock();   // granted after we changed our mind
     if (pointer.captured || !wanted) return;
     wanted = false;                        // Esc, or switching to another window
     onLost();
