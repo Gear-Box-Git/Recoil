@@ -67,5 +67,5 @@ kbd { font: inherit; border: 2px solid; border-radius: 5px; padding: 0 8px; marg
 #lobby, #rematchNote { min-height: 1.5em; }
 #final { font-size: 28px; font-variant-numeric: tabular-nums; }
 code { color: #fff; font-size: 1.1em; user-select: all; -webkit-user-select: all; }
-#banner { position: fixed; left: 50%; top: calc(var(--bar, 0px) + 5vh); transform: translateX(-50%); width: max-content; max-width: 92vw; padding: 10px 22px; border-radius: 8px;
+#banner { position: fixed; left: 50%; bottom: 2vh; transform: translateX(-50%); width: max-content; max-width: 92vw; padding: 10px 22px; border-radius: 8px;
   background: rgba(16, 20, 42, .9); border: 1px solid #38406e; text-align: center; pointer-events: none; }

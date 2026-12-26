@@ -12,7 +12,9 @@ const SHAKE_MAX = 13;            // furthest the picture may move, arena px
 const PARTICLE_CAP = 420;
 const TRAIL_TIME = 0.24;         // seconds of player motion trail
 const STREAK_LENGTH = 170;       // bullet streak, arena px
-const MARGIN = 12;               // CSS px kept free around the arena
+const MARGIN = 4;                // CSS px kept free around everything
+const GUTTER = 40;               // room to aim past the top and sides, arena px
+const BOARD = 124;               // scoreboard strip under the arena; also room to aim below the floor, arena px
 const MAX_DPR = 2;
 
 const BG = '#07080f';
@@ -129,9 +131,10 @@ export function createRenderer(canvas) {
     const box = canvas.getBoundingClientRect();
     left = box.left;
     top = box.top;
-    scale = Math.max(0.05, Math.min((cssW - MARGIN * 2) / WIDTH, (cssH - MARGIN * 2) / HEIGHT));
+    scale = Math.max(0.05, Math.min((cssW - MARGIN * 2) / (WIDTH + GUTTER * 2),
+      (cssH - MARGIN * 2) / (GUTTER + HEIGHT + BOARD)));
     offX = (cssW - WIDTH * scale) / 2;
-    offY = (cssH - HEIGHT * scale) / 2;
+    offY = (cssH - (GUTTER + HEIGHT + BOARD) * scale) / 2 + GUTTER * scale;
     backdrop = paintBackdrop();
   }
 
@@ -650,8 +653,8 @@ export function createRenderer(canvas) {
     ctx.lineJoin = 'miter';
     if (e.deadly) {
       dangerFade = Math.min(1, dangerFade + dt * 5);
-      // Fill everything outside the edges, right to the borders of the window.
-      const x0 = -X / S - 1, y0 = -Y / S - 1, x1 = x0 + canvas.width / S + 2, y1 = y0 + canvas.height / S + 2;
+      // Fill what the edges have closed off, but not the scoreboard below.
+      const x0 = -8, y0 = -8, x1 = WIDTH + 8, y1 = HEIGHT + 8;
       ctx.globalAlpha = dangerFade;
       ctx.fillStyle = hatch;
       ctx.fillRect(x0, y0, x1 - x0, e.t - y0);
@@ -692,7 +695,7 @@ export function createRenderer(canvas) {
   function drawScore(view, dt) {
     const st = view.state;
     if (st.phase === 'warmup') { shown[0] = shown[1] = 0; return; }
-    const mid = WIDTH / 2;
+    const mid = WIDTH / 2, y0 = HEIGHT + 20;    // under the arena, out of the way of play
     for (let i = 0; i < 2; i++) {
       const side = i ? 1 : -1, n = st.scores[i];
       if (n > shown[i]) pop[i] = 1;
@@ -702,31 +705,31 @@ export function createRenderer(canvas) {
       const grow = 1 + 0.4 * pop[i] * pop[i];
       if (pop[i] > 0) {
         ctx.globalCompositeOperation = 'lighter';
-        glow(i, x, 50, 110, pop[i] * 0.6);
+        glow(i, x, y0 + 38, 90, pop[i] * 0.6);
         ctx.globalCompositeOperation = 'source-over';
       }
-      ctx.setTransform(S * grow, 0, 0, S * grow, X + S * x, Y + S * 50);
-      text(String(n), 0, 0, 64, COLORS[i], 0.95);
+      ctx.setTransform(S * grow, 0, 0, S * grow, X + S * x, Y + S * (y0 + 38));
+      text(String(n), 0, 0, 60, COLORS[i], 0.95);
       world();
       for (let k = 0; k < WINS_NEEDED; k++) {
         const on = k < n;
         ctx.globalAlpha = on ? 1 : 0.28;
         ctx.fillStyle = COLORS[i];
-        ctx.fillRect(x - 38 + (i ? k : WINS_NEEDED - 1 - k) * 16, 90, 12, 5);
+        ctx.fillRect(x - 38 + (i ? k : WINS_NEEDED - 1 - k) * 16, y0 + 78, 12, 5);
       }
       if (i === view.me) {
         const tx = x + side * 70;
         ctx.globalAlpha = 0.16;
-        ctx.fillRect(tx - 25, 37, 50, 25);
-        text('YOU', tx, 50.5, 15, COLORS[i], 1, 1.5);
+        ctx.fillRect(tx - 25, y0 + 25, 50, 25);
+        text('YOU', tx, y0 + 38.5, 15, COLORS[i], 1, 1.5);
       }
     }
     if (st.phase !== 'playing' && st.phase !== 'roundEnd') return;
     const remaining = CLOSE_DELAY - st.roundTick * DT;
     if (remaining > 0) {
       const soon = remaining <= CLOSE_WARNING;
-      text('EDGES CLOSE IN', mid, 29, 15, soon ? '#ffb45e' : '#a9b4e6', soon ? 1 : 0.7, 1, 700);
-      text(String(Math.ceil(remaining)), mid, 57, 28, soon ? '#ffb45e' : '#c9d1f5', soon ? 1 : 0.8, 0, 700);
+      text('EDGES CLOSE IN', mid, y0 + 19, 15, soon ? '#ffb45e' : '#a9b4e6', soon ? 1 : 0.7, 1, 700);
+      text(String(Math.ceil(remaining)), mid, y0 + 49, 28, soon ? '#ffb45e' : '#c9d1f5', soon ? 1 : 0.8, 0, 700);
     }
   }
 

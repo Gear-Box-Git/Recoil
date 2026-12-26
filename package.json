@@ -1,6 +1,6 @@
 {
   "name": "recoil",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "1v1 arena game where shooting is the only way to move",
   "type": "module",
   "private": true,
