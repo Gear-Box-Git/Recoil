@@ -97,3 +97,9 @@ Gravity, recoil, bullet speed, ammo, pickups and the rest are constants at the t
 - `public/render.js`, `public/audio.js`: drawing, effects and synthesised sound.
 
 Run the tests with `npm test`.
+
+## Builds and releases
+
+GitHub Actions tests, builds and starts `Recoil.exe` on Windows for every pull request and every change to the default branch ([`build.yml`](.github/workflows/build.yml)). `Recoil.exe` and `Recoil.zip` are at the bottom of each run's page.
+
+To publish a release: raise the version with `npm version <new version> --no-git-tag-version`, merge that, then open **Actions > Build Recoil for Windows > Run workflow** and tick **Publish a release**. Each version can be released once.
