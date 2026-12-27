@@ -1,0 +1,22 @@
+name: Try the release download
+on: pull_request
+permissions:
+  actions: read
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+          skip-decompress: true
+          run-id: 52081922836
+          github-token: ${{ github.token }}
+      - run: |
+          find files -type f -exec ls -l {} +
+          sha256sum files/Recoil.exe files/Recoil.zip
+          file files/Recoil.exe
+          unzip -t files/Recoil.zip
+          echo "exe inside zip: $(unzip -p files/Recoil.zip Recoil.exe | sha256sum)"
